@@ -6,7 +6,7 @@ namespace sumi {
 // A stateless hash function: Input (x,y) -> Output (Random Float 0..1)
 // This is "gold" for shaders because it requires no texture lookups.
 SUMI_CTX inline float hash(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031f);
+    vec3 p3 = fract(vec3(p.x, p.y, p.x) * 0.1031f);
     p3 += dot(p3, p3.yzx() + 33.33f);
     return fract((p3.x + p3.y) * p3.z);
 }
@@ -35,7 +35,6 @@ SUMI_CTX inline float noise(vec2 p) {
 SUMI_CTX inline float fbm(vec2 p, int octaves) {
     float value = 0.0f;
     float amplitude = 0.5f;
-    float frequency = 0.0f;
     
     // Unrolling loops is safer for older GPU compilers, 
     // but for "sumi-ese" we can trust the loop.
