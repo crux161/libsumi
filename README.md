@@ -75,9 +75,24 @@ Both fast paths assume their preconditions; they do not validate.
 
 `sumi::dualquat` is the unit dual quaternion (`from_rt`, `normalized`, `transform_point`, `transform_vector`), mirroring C's `sumi_dualquat`. `sumi::dquat` remains the **double-precision** quaternion from `sumi_f64.h`.
 
-## Noise Hashing
+## Noise Hashing & Procedural Fields
 
-`hash` is an integer mixer (PCG-style finalizer) over the coordinate bit patterns / integer lattice, so it is bit-exact across CPU, CUDA, and Metal and does not degrade at large world coordinates. `hash(vec2)`, `hash(ivec2)`, and `hash(uvec2)` are provided. `noise`/`fbm` interpolate lattice hashes; the meaningful domain is |p| < 2²⁴ (float lattice resolution). Hash output values differ from the old `fract(p * 0.1031)` implementation.
+`hash` is an integer mixer (PCG-style) over coordinate bit patterns / integer lattice points, so it is bit-exact across CPU, CUDA, and Metal and does not degrade at large world coordinates. `hash(vec2)`, `hash(ivec2)`, and `hash(uvec2)` are provided. `noise`/`fbm` interpolate lattice hashes; the meaningful domain is |p| < 2²⁴ (float lattice resolution). Hash output values differ from the old `fract(p * 0.1031)` implementation.
+
+### sumi_fields.h — the shared field & sampling layer (v2 commit 3)
+
+Strict C99 (also valid C++17, with `namespace sumi` overloads), zero allocations, deterministic across platforms:
+
+- **Hashes**: `sumi_hash_u32` (PCG), `sumi_hash_uvec2/3/4`, seeded `sumi_hash_f32` / `sumi_hash_vec2/3/4` in [0,1) — artifact-free at 1e6 coordinates.
+- **Gradient Perlin**: `sumi_perlin2/3/4` (quintic fade, seeded) with analytic derivatives `sumi_perlin2_deriv` → (val, dx, dy) and `sumi_perlin3_deriv` → (val, dx, dy, dz).
+- **Simplex**: `sumi_simplex2/3` (seeded, clean-room).
+- **Tileable**: `sumi_worley3_tileable` (F1/F2, seamless 32³/64³ volumes) and `sumi_perlin3_tileable`.
+- **FBM**: `sumi_fbm2_perlin`, `sumi_fbm3_perlin`, `sumi_fbm3_worley_tileable` (explicit octaves/lacunarity/gain/seed; integer lacunarity keeps Worley FBM seamless).
+- **Curl noise** (Bridson et al. 2007): `sumi_curl3` — analytic curl of a seeded 3-component Perlin vector potential (double-precision internals), divergence-free by construction; `sumi_curl3_bounded` ramps the potential at SDF boundaries so flow stays tangential. Potential amplitude is 1/16 for float divergence headroom — scale velocity freely.
+- **Sampling**: `sumi_sample_trilinear` (clamped + periodic), limited `sumi_sample_tricubic_clamped` (Catmull-Rom with linear-extrapolated ghosts and 2×2×2 cell min/max clamping — no overshoot or new extrema), `sumi_catmull_rom` / `sumi_hermite` (1D + 3D).
+- **QMC**: `sumi_radical_inverse_base2`, `sumi_halton`, `sumi_halton23` (TAA jitter), `sumi_r2_seq` (Roberts plastic constant), `sumi_sobol2/3` (Joe-Kuo direction numbers), Cranley-Patterson shift helpers.
+
+`sumi_noise.h` remains the compatible entry point (`sumi::hash/noise/fbm` signatures unchanged; it includes `sumi_fields.h` on CPU/CUDA).
 
 ## Build And Test
 

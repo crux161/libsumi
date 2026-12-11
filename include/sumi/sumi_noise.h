@@ -1,17 +1,75 @@
 #pragma once
 #include "sumi.h"
 
+// v2: the procedural field layer lives in sumi_fields.h (C99 core + C++
+// overloads): PCG integer hashes, seeded gradient Perlin with analytic
+// derivatives, simplex, tileable Worley/Perlin, FBM, curl noise, limited
+// tricubic sampling, and QMC sequences. This header remains the compatible
+// entry point for existing consumers.
+#if !SUMI_USE_NATIVE_TYPES
+#include "sumi_fields.h"
+#endif
+
 namespace sumi {
 
-// =================================================================================================
-// Stateless hashing
-// =================================================================================================
-// The hash is an integer mixer, so it is bit-exact across CPU, CUDA and Metal
-// (no floating-point transcendental or fract() precision involved). The old
-// fract(p * 0.1031) hash degraded badly once |p| exceeded ~1e5, because float
-// spacing there is larger than the fractional detail the hash relied on.
+#if !SUMI_USE_NATIVE_TYPES
 
-// Wellons/PCG-style low-entropy finalizer.
+// =================================================================================================
+// Compatibility hashes — now backed by the PCG integer hashes in sumi_fields.h.
+// Output VALUES differ from the v1 float-fract hash (documented breaking
+// change); signatures are unchanged. Deterministic and artifact-free at large
+// coordinates. For seeded hashing use sumi::perlin*/sumi_hash_* directly.
+// =================================================================================================
+
+SUMI_CTX inline float hash(uvec2 p) {
+    sumi_uvec2 c = { p.x, p.y };
+    uint32_t h = sumi_hash_uvec2(c);
+    return (float)(h >> 8) * (1.0f / 16777216.0f);
+}
+SUMI_CTX inline float hash(ivec2 p) {
+    return hash(uvec2(p));
+}
+SUMI_CTX inline float hash(vec2 p) {
+    return sumi_hash_vec2(detail::to_c(p), 0u);
+}
+
+// =================================================================================================
+// 2D value noise (kept for compatibility; new code should prefer the seeded
+// gradient noise: sumi::perlin2 / sumi::simplex2 in sumi_fields.h).
+// =================================================================================================
+SUMI_CTX inline float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+
+    ivec2 li = ivec2(i);
+    float a = hash(li);
+    float b = hash(li + ivec2(1, 0));
+    float c = hash(li + ivec2(0, 1));
+    float d = hash(li + ivec2(1, 1));
+
+    vec2 u = f * f * (3.0f - 2.0f * f);
+
+    return mix(a, b, u.x) +
+           (c - a) * u.y * (1.0f - u.x) +
+           (d - b) * u.x * u.y;
+}
+
+// Fractal Brownian Motion (FBM) - The "Cloudy" look.
+// For explicit octaves/lacunarity/gain/seed see sumi::fbm2_perlin.
+SUMI_CTX inline float fbm(vec2 p, int octaves) {
+    float value = 0.0f;
+    float amplitude = 0.5f;
+    for (int i = 0; i < octaves; i++) {
+        value += amplitude * noise(p);
+        p *= 2.0f;
+        amplitude *= 0.5f;
+    }
+    return value;
+}
+
+#else // Metal: native types, self-contained integer-hash implementation
+
+// A stateless integer-mixer hash (bit-exact across backends).
 SUMI_CTX inline uint32_t hashMix(uint32_t x) {
     x ^= x >> 16;
     x *= 0x7feb352du;
@@ -20,57 +78,34 @@ SUMI_CTX inline uint32_t hashMix(uint32_t x) {
     x ^= x >> 16;
     return x;
 }
-
-// Integer lattice hash -> random float in [0, 1).
-// Uses the top 24 bits so every result is exactly representable as a float.
 SUMI_CTX inline float hash(uvec2 p) {
     uint32_t h = hashMix(p.x ^ (p.y + 0x9e3779b9u + (p.x << 6) + (p.x >> 2)));
     return float(h >> 8) * (1.0f / 16777216.0f);
 }
-
 SUMI_CTX inline float hash(ivec2 p) {
     return hash(uvec2(p));
 }
-
-// Float overload: hashes the IEEE-754 bit patterns, so quality does not drift
-// at large world coordinates. Discontinuous in p by design — use noise() for
-// a smooth field.
 SUMI_CTX inline float hash(vec2 p) {
     return hash(uvec2(detail::floatBits(p.x), detail::floatBits(p.y)));
 }
 
-// =================================================================================================
-// 2D value noise
-// =================================================================================================
-// Corners are hashed on the integer lattice. Meaningful domain is |p| < 2^24:
-// beyond that, adjacent lattice points are no longer distinguishable in float.
 SUMI_CTX inline float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-
-    // Four corners of the lattice cell
     ivec2 li = ivec2(i);
     float a = hash(li);
     float b = hash(li + ivec2(1, 0));
     float c = hash(li + ivec2(0, 1));
     float d = hash(li + ivec2(1, 1));
-
-    // Cubic Hermite interpolation (same as smoothstep)
     vec2 u = f * f * (3.0f - 2.0f * f);
-
-    // Bilinear blend of the four corner values
     return mix(a, b, u.x) +
            (c - a) * u.y * (1.0f - u.x) +
            (d - b) * u.x * u.y;
 }
 
-// Fractal Brownian Motion (FBM) - The "Cloudy" look
 SUMI_CTX inline float fbm(vec2 p, int octaves) {
     float value = 0.0f;
     float amplitude = 0.5f;
-
-    // Unrolling loops is safer for older GPU compilers,
-    // but for "sumi-ese" we can trust the loop.
     for (int i = 0; i < octaves; i++) {
         value += amplitude * noise(p);
         p *= 2.0f;
@@ -78,5 +113,7 @@ SUMI_CTX inline float fbm(vec2 p, int octaves) {
     }
     return value;
 }
+
+#endif // SUMI_USE_NATIVE_TYPES
 
 } // namespace sumi
