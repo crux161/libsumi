@@ -18,9 +18,22 @@ libsumi is a lightweight graphics math library that aims for GLM-style ergonomic
 
 ## Backends
 
-- **CPU**: portable scalar paths plus explicit NEON (AArch64) and SSE2 (x86-64) intrinsics for `mat4 * mat4` and `mat4 * vec4`. Define `SUMI_DISABLE_SIMD` to force the portable paths.
-- **Metal**: `sumi_platform.h` detects `__METAL_VERSION__`, sets `SUMI_USE_NATIVE_TYPES`, and aliases `vecN`/`bvecN`/`matN` to native Metal SIMD types with `metal_stdlib` math. `quat`, projections, transforms, noise, integer/half types, and the matrix inverses are shared code that compiles as MSL. Note that MSL's default matrix constructor is *not* identity; sumi always constructs explicitly.
+- **CPU**: portable scalar paths plus explicit NEON (AArch64) and SSE2 (x86-64) intrinsics for `mat4 * mat4` and `mat4 * vec4`. Define `SUMI_FORCE_SCALAR=1` (or legacy `SUMI_DISABLE_SIMD`) to force the portable paths.
+- **Metal**: `sumi_platform.h` detects `__METAL_VERSION__`, sets `SUMI_USE_NATIVE_TYPES`, and aliases `vecN`/`ivecN`/`uvecN`/`bvecN`/`matN` to native Metal SIMD types with `metal_stdlib` math. `quat`, projections, transforms, noise, half types, and the matrix inverses are shared code that compiles as MSL. Note that MSL's default matrix constructor is *not* identity; sumi always constructs explicitly.
 - **CUDA**: `SUMI_CTX` expands to `__host__ __device__` throughout.
+
+## C99 Core (sumi_c.h)
+
+For pure-C boundaries (the SAGE engine), `sumi_c.h` provides a strict ISO C99 POD core:
+
+- Types: `sumi_vec2/3/4`, `sumi_ivec2/3/4`, `sumi_uvec2/3/4`, `sumi_bvec2/3/4`, `sumi_mat2/3/4`, `sumi_quat`, `sumi_dquat`. No anonymous structs/unions.
+- Quaternions store **(x, y, z, w)** for direct glTF/Jolt/GPU-buffer compatibility; construct with `sumi_quat_xyzw` or `sumi_quat_wxyz` so the order is never ambiguous. Full suite: `mul`, `conjugate`, `inverse`, `normalize`, `rotate_vec3`, `from_axis_angle`, `from_mat3`, `to_mat3/4`, `from_to` (shortest arc, antiparallel-safe), `look_rotation`, `nlerp`, `slerp`, `swing_twist`.
+- Dual quaternions: `sumi_dquat_from_rt`, `normalize`, `transform_point`, `transform_vector`.
+- SIMD mat4 multiply/transform/transpose and cofactor inverse on NEON/SSE2, selected at compile time (`SUMI_SIMD_NEON`/`SUMI_SIMD_SSE`), with clean scalar fallback; no Gauss-Jordan pivoting loops, no runtime CPUID probes.
+- Fast inverses `sumi_mat4_inverse_rigid` / `sumi_mat4_inverse_affine`, TRS `sumi_mat4_from_trs` / `sumi_mat4_decompose_trs` (no shear; mirrored transforms flip X scale), branchless Duff ONB (`sumi_onb_duff`).
+- Explicit clip-space projections: `sumi_mat4_perspective_rh_no` / `_rh_zo` / `_rh_rev_z` / `_rh_rev_z_inf`, `sumi_mat4_ortho_rh_no` / `_rh_zo`, `sumi_mat4_look_at_rh` / `_lh`.
+
+Guarantees: compiles with `-std=c99 -Wall -Wextra -Werror -pedantic`; zero heap, zero stdio, zero `getenv`, zero OS headers (KUMO/relibc-safe). Including it from C++ is a hard error — use `sumi.h` there. The test suite builds it twice (native SIMD and `SUMI_FORCE_SCALAR=1`) and checks both against independent double-precision references at ≤ 1e-5 absolute error.
 
 ## Clip Space
 

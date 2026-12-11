@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(sumi VERSION 1.0.0 LANGUAGES CXX)
+project(sumi VERSION 1.0.0 LANGUAGES C CXX)
 
 # ==============================================================================
 # 1. Library Definition (The Upstream Target)
@@ -56,6 +56,23 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     target_link_libraries(sumi_scalar_test PRIVATE sumi)
     target_compile_definitions(sumi_scalar_test PRIVATE SUMI_DISABLE_SIMD)
     add_test(NAME sumi_scalar_test COMMAND sumi_scalar_test)
+
+    # C99 core (sumi_c.h): strict ISO C99 gate, built with native SIMD and
+    # with SUMI_FORCE_SCALAR=1 for SIMD-vs-scalar parity on the same machine.
+    foreach(c_test sumi_c_test sumi_c_scalar_test)
+        add_executable(${c_test} tests/sumi_c_test.c)
+        target_link_libraries(${c_test} PRIVATE sumi)
+        set_target_properties(${c_test} PROPERTIES
+            C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        if(MSVC)
+            target_compile_options(${c_test} PRIVATE /W4 /WX)
+        else()
+            target_compile_options(${c_test} PRIVATE -Wall -Wextra -Werror -pedantic)
+            target_link_libraries(${c_test} PRIVATE m)
+        endif()
+        add_test(NAME ${c_test} COMMAND ${c_test})
+    endforeach()
+    target_compile_definitions(sumi_c_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
 
     if(SUMI_BUILD_METAL_TEST)
         add_test(NAME MetalBackendCompile

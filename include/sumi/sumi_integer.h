@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 crux161 */
 /**
  * @file sumi_integer.h
  * @brief Integer vector types (ivec2/3/4, uvec2/3/4) for grids, clusters,
@@ -5,10 +7,15 @@
  *
  * Conversions from float vectors truncate toward zero (GLSL-style).
  * ivec <-> uvec conversions reinterpret the 32-bit pattern.
+ *
+ * On Metal these are native metal::intN/uintN aliases (sumi_platform.h);
+ * MSL provides the arithmetic and min/max/clamp/abs/dot surface.
  */
 
 #pragma once
 #include "sumi.h"
+
+#if !SUMI_USE_NATIVE_TYPES
 
 namespace sumi {
 
@@ -455,3 +462,5 @@ SUMI_CTX inline uint32_t dot(const uvec3& a, const uvec3& b) { return a.x*b.x + 
 SUMI_CTX inline uint32_t dot(const uvec4& a, const uvec4& b) { return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w; }
 
 } // namespace sumi
+
+#endif // !SUMI_USE_NATIVE_TYPES
