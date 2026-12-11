@@ -10,12 +10,14 @@ struct Camera {
     float fov;         // In radians
     float aspectRatio;
     float nearClip;
-    float farClip;
+    float farClip;     // Ignored when clipDepth is InfiniteReverseZ
+    ClipDepth clipDepth;
 
-    SUMI_CTX Camera() 
-        : position(0, 0, 5), target(0, 0, 0), up(0, 1, 0), 
-          fov(radians(45.0f)), aspectRatio(16.0f/9.0f), 
-          nearClip(0.1f), farClip(100.0f) {}
+    SUMI_CTX Camera()
+        : position(0, 0, 5), target(0, 0, 0), up(0, 1, 0),
+          fov(radians(45.0f)), aspectRatio(16.0f/9.0f),
+          nearClip(0.1f), farClip(100.0f),
+          clipDepth(ClipDepth::NegativeOneToOne) {}
 
     // 1. The View Matrix (World Space -> Camera Space)
     SUMI_CTX mat4 getViewMatrix() const {
@@ -36,17 +38,7 @@ struct Camera {
 
     // 2. The Projection Matrix (Camera Space -> Clip Space)
     SUMI_CTX mat4 getProjectionMatrix() const {
-        float tanHalfFovy = tan(fov / 2.0f);
-        mat4 proj(0.0f);
-        
-        // Basic Perspective Setup
-        proj[0][0] = 1.0f / (aspectRatio * tanHalfFovy);
-        proj[1][1] = 1.0f / (tanHalfFovy);
-        proj[2][2] = -(farClip + nearClip) / (farClip - nearClip);
-        proj[2][3] = -1.0f;
-        proj[3][2] = -(2.0f * farClip * nearClip) / (farClip - nearClip);
-        
-        return proj;
+        return perspective(fov, aspectRatio, nearClip, farClip, clipDepth);
     }
 };
 

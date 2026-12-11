@@ -29,17 +29,41 @@ endif()
 # 2. Testing Configuration (Only builds if this is the main project)
 # ==============================================================================
 option(SUMI_BUILD_TESTS "Build the test suite" ON)
+option(SUMI_BUILD_METAL_TEST "Compile the Metal backend smoke shader (requires Xcode Metal toolchain)" OFF)
 
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     enable_testing()
 
-    add_executable(sumi_test tests/sumi_core_test.cpp)
+    # Tests use always-active CHECK macros (tests/check.h), so they stay
+    # meaningful even in Release builds where assert() is compiled out.
+    set(SUMI_TEST_SOURCES
+        tests/sumi_core_test.cpp
+        tests/sumi_clip_test.cpp
+        tests/sumi_simd_test.cpp
+        tests/sumi_types_test.cpp
+        tests/sumi_noise_test.cpp
+    )
+    foreach(test_source IN LISTS SUMI_TEST_SOURCES)
+        get_filename_component(test_name ${test_source} NAME_WE)
+        add_executable(${test_name} ${test_source})
+        target_link_libraries(${test_name} PRIVATE sumi)
+        add_test(NAME ${test_name} COMMAND ${test_name})
+    endforeach()
 
-    # Link the test against the library (pulls in include paths and C++17 req)
-    target_link_libraries(sumi_test PRIVATE sumi)
+    # Same SIMD/linear-algebra suite with the intrinsics paths disabled, to
+    # verify the portable fallback produces identical results.
+    add_executable(sumi_scalar_test tests/sumi_simd_test.cpp)
+    target_link_libraries(sumi_scalar_test PRIVATE sumi)
+    target_compile_definitions(sumi_scalar_test PRIVATE SUMI_DISABLE_SIMD)
+    add_test(NAME sumi_scalar_test COMMAND sumi_scalar_test)
 
-    # Register the test with CTest
-    add_test(NAME CoreVerification COMMAND sumi_test)
+    if(SUMI_BUILD_METAL_TEST)
+        add_test(NAME MetalBackendCompile
+            COMMAND xcrun metal -c
+                    -I ${CMAKE_CURRENT_SOURCE_DIR}/include
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/sumi_metal_test.metal
+                    -o ${CMAKE_CURRENT_BINARY_DIR}/sumi_metal_test.air)
+    endif()
 endif()
 
 # ==============================================================================
