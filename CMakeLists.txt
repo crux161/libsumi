@@ -30,23 +30,35 @@ endif()
 # ==============================================================================
 option(SUMI_BUILD_TESTS "Build the test suite" ON)
 option(SUMI_BUILD_METAL_TEST "Compile the Metal backend smoke shader (requires Xcode Metal toolchain)" OFF)
+option(SUMI_SANITIZE_UNDEFINED "Build tests with -fsanitize=undefined" OFF)
 
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     enable_testing()
 
     # Tests use always-active CHECK macros (tests/check.h), so they stay
     # meaningful even in Release builds where assert() is compiled out.
+    # The C++ suite is built with the v2 strict gate flags.
     set(SUMI_TEST_SOURCES
         tests/sumi_core_test.cpp
         tests/sumi_clip_test.cpp
         tests/sumi_simd_test.cpp
         tests/sumi_types_test.cpp
         tests/sumi_noise_test.cpp
+        tests/sumi_v2_cpp_test.cpp
     )
     foreach(test_source IN LISTS SUMI_TEST_SOURCES)
         get_filename_component(test_name ${test_source} NAME_WE)
         add_executable(${test_name} ${test_source})
         target_link_libraries(${test_name} PRIVATE sumi)
+        if(NOT MSVC)
+            target_compile_options(${test_name} PRIVATE
+                -Wall -Wextra -Werror -fno-exceptions -fno-rtti)
+            target_compile_definitions(${test_name} PRIVATE SUMI_NO_IOSTREAM=1)
+            if(SUMI_SANITIZE_UNDEFINED)
+                target_compile_options(${test_name} PRIVATE -fsanitize=undefined -fno-sanitize-recover=all)
+                target_link_options(${test_name} PRIVATE -fsanitize=undefined)
+            endif()
+        endif()
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
 
@@ -57,10 +69,16 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     target_compile_definitions(sumi_scalar_test PRIVATE SUMI_DISABLE_SIMD)
     add_test(NAME sumi_scalar_test COMMAND sumi_scalar_test)
 
-    # C99 core (sumi_c.h): strict ISO C99 gate, built with native SIMD and
-    # with SUMI_FORCE_SCALAR=1 for SIMD-vs-scalar parity on the same machine.
-    foreach(c_test sumi_c_test sumi_c_scalar_test)
-        add_executable(${c_test} tests/sumi_c_test.c)
+    # C99 cores (sumi_c.h, sumi_pack.h, sumi_geom.h, sumi_f64.h): strict
+    # ISO C99 gate, built with native SIMD and with SUMI_FORCE_SCALAR=1 for
+    # SIMD-vs-scalar parity on the same machine.
+    foreach(c_test sumi_c_test sumi_c_scalar_test sumi_v2_test sumi_v2_scalar_test)
+        if(c_test MATCHES "^sumi_c_")
+            set(c_source tests/sumi_c_test.c)
+        else()
+            set(c_source tests/sumi_v2_test.c)
+        endif()
+        add_executable(${c_test} ${c_source})
         target_link_libraries(${c_test} PRIVATE sumi)
         set_target_properties(${c_test} PROPERTIES
             C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -73,6 +91,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
         add_test(NAME ${c_test} COMMAND ${c_test})
     endforeach()
     target_compile_definitions(sumi_c_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
+    target_compile_definitions(sumi_v2_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
 
     if(SUMI_BUILD_METAL_TEST)
         add_test(NAME MetalBackendCompile

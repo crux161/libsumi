@@ -530,23 +530,23 @@ static void test_dquat(void) {
     for (int it = 0; it < 200; ++it) {
         sumi_quat r = sumi_quat_from_axis_angle(frand() * 6.0f, rand_unit());
         sumi_vec3 t = { frand() * 20.0f, frand() * 20.0f, frand() * 20.0f };
-        sumi_dquat d = sumi_dquat_from_rt(r, t);
+        sumi_dualquat d = sumi_dualquat_from_rt(r, t);
         sumi_vec3 p = { frand() * 5.0f, frand() * 5.0f, frand() * 5.0f };
         sumi_vec3 expect = sumi_vec3_add(sumi_quat_rotate_vec3(r, p), t);
-        sumi_vec3 got = sumi_dquat_transform_point(d, p);
+        sumi_vec3 got = sumi_dualquat_transform_point(d, p);
         CHECK_NEAR(got.x, expect.x); CHECK_NEAR(got.y, expect.y); CHECK_NEAR(got.z, expect.z);
-        sumi_vec3 gv = sumi_dquat_transform_vector(d, p);
+        sumi_vec3 gv = sumi_dualquat_transform_vector(d, p);
         sumi_vec3 ev = sumi_quat_rotate_vec3(r, p);
         CHECK_NEAR(gv.x, ev.x); CHECK_NEAR(gv.y, ev.y); CHECK_NEAR(gv.z, ev.z);
         /* normalize preserves the transform of a valid unit DQ */
-        sumi_dquat dn = sumi_dquat_normalize(d);
-        sumi_vec3 gn = sumi_dquat_transform_point(dn, p);
+        sumi_dualquat dn = sumi_dualquat_normalize(d);
+        sumi_vec3 gn = sumi_dualquat_transform_point(dn, p);
         CHECK_NEAR(gn.x, expect.x); CHECK_NEAR(gn.y, expect.y); CHECK_NEAR(gn.z, expect.z);
     }
     {
-        sumi_dquat id = sumi_dquat_identity();
+        sumi_dualquat id = sumi_dualquat_identity();
         sumi_vec3 p = { 1, 2, 3 };
-        sumi_vec3 got = sumi_dquat_transform_point(id, p);
+        sumi_vec3 got = sumi_dualquat_transform_point(id, p);
         CHECK_NEAR(got.x, 1.0f); CHECK_NEAR(got.y, 2.0f); CHECK_NEAR(got.z, 3.0f);
     }
 }

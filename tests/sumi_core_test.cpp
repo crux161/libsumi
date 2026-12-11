@@ -109,14 +109,24 @@ int main() {
     bv[1] = true;
     CHECK(bv.y);
 
-    // quat indexing is (w, x, y, z)
+    // quat v2 storage is (x, y, z, w): q[0] == x. The positional ctor keeps
+    // the v1 (w, x, y, z) argument order.
     quat q(0.5f, 0.25f, -0.25f, 0.75f);
-    CHECK_NEAR(q[0], 0.5f);
-    CHECK_NEAR(q[1], 0.25f);
-    CHECK_NEAR(q[2], -0.25f);
-    CHECK_NEAR(q[3], 0.75f);
+    CHECK_NEAR(q.w, 0.5f);
+    CHECK_NEAR(q.x, 0.25f);
+    CHECK_NEAR(q.y, -0.25f);
+    CHECK_NEAR(q.z, 0.75f);
+    CHECK_NEAR(q[0], 0.25f);
+    CHECK_NEAR(q[1], -0.25f);
+    CHECK_NEAR(q[2], 0.75f);
+    CHECK_NEAR(q[3], 0.5f);
     q[3] = 0.125f;
-    CHECK_NEAR(q.z, 0.125f);
+    CHECK_NEAR(q.w, 0.125f);
+    // explicit factories
+    quat fx = quat::from_xyzw(0.25f, -0.25f, 0.75f, 0.5f);
+    CHECK(fx == quat(0.5f, 0.25f, -0.25f, 0.75f));
+    quat fw = quat::from_wxyz(0.5f, 0.25f, -0.25f, 0.75f);
+    CHECK(fw == fx);
 
     // --- quat (w,x,y,z) <-> (x,y,z,w) interop ---
     quat src = angleAxis(radians(37.0f), normalize(vec3(1.0f, 2.0f, 3.0f)));

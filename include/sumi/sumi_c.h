@@ -19,9 +19,9 @@
 #ifndef SUMI_C_H
 #define SUMI_C_H
 
-#if defined(__cplusplus)
-#error "sumi_c.h is the strict C99 boundary (SAGE); include sumi.h from C++/CUDA/Metal instead"
-#endif
+/* Bilingual header: strict ISO C99 for the SAGE boundary, and C++17 for
+ * sumi.h delegation (one shared SIMD implementation). No compound literals,
+ * no anonymous unions, no _Generic — constructs valid in both languages. */
 
 #include "sumi_platform.h"
 
@@ -60,8 +60,15 @@ typedef struct sumi_mat4 { sumi_vec4 cols[4]; } sumi_mat4;
 /* (x, y, z, w) order: scalar part LAST. */
 typedef struct sumi_quat { float x, y, z, w; } sumi_quat;
 
-/* Unit dual quaternion: real = rotation, dual = 0.5 * t * real. */
-typedef struct sumi_dquat { sumi_quat real, dual; } sumi_dquat;
+/* Unit dual quaternion: real = rotation, dual = 0.5 * t * real.
+ * Named sumi_dualquat to keep sumi_dualquat free for the double-precision
+ * quaternion in sumi_f64.h. */
+typedef struct sumi_dualquat { sumi_quat real, dual; } sumi_dualquat;
+
+/* Component-wise constructors (valid in C99 and C++; no compound literals). */
+SUMI_INLINE sumi_vec2 sumi_vec2_make(float x, float y) { sumi_vec2 v = { x, y }; return v; }
+SUMI_INLINE sumi_vec3 sumi_vec3_make(float x, float y, float z) { sumi_vec3 v = { x, y, z }; return v; }
+SUMI_INLINE sumi_vec4 sumi_vec4_make(float x, float y, float z, float w) { sumi_vec4 v = { x, y, z, w }; return v; }
 
 /* =================================================================================================
  * Scalar math (GLSL-aligned)
@@ -385,8 +392,8 @@ SUMI_C_DEF_F2I(4, sumi_vec4, sumi_ivec4)
 
 SUMI_INLINE sumi_mat2 sumi_mat2_identity(void) {
     sumi_mat2 r;
-    r.cols[0] = (sumi_vec2){ 1.0f, 0.0f };
-    r.cols[1] = (sumi_vec2){ 0.0f, 1.0f };
+    r.cols[0] = sumi_vec2_make( 1.0f, 0.0f );
+    r.cols[1] = sumi_vec2_make( 0.0f, 1.0f );
     return r;
 }
 SUMI_INLINE sumi_mat2 sumi_mat2_from_cols(sumi_vec2 c0, sumi_vec2 c1) {
@@ -402,8 +409,8 @@ SUMI_INLINE sumi_vec2 sumi_mat2_mul_vec2(sumi_mat2 a, sumi_vec2 v) {
 }
 SUMI_INLINE sumi_mat2 sumi_mat2_transpose(sumi_mat2 m) {
     return sumi_mat2_from_cols(
-        (sumi_vec2){ m.cols[0].x, m.cols[1].x },
-        (sumi_vec2){ m.cols[0].y, m.cols[1].y });
+        sumi_vec2_make( m.cols[0].x, m.cols[1].x ),
+        sumi_vec2_make( m.cols[0].y, m.cols[1].y ));
 }
 SUMI_INLINE float sumi_mat2_determinant(sumi_mat2 m) {
     return m.cols[0].x * m.cols[1].y - m.cols[1].x * m.cols[0].y;
@@ -416,16 +423,16 @@ SUMI_INLINE sumi_mat2 sumi_mat2_inverse(sumi_mat2 m) {
         return r;
     }
     float inv = 1.0f / det;
-    r.cols[0] = (sumi_vec2){  m.cols[1].y * inv, -m.cols[0].y * inv };
-    r.cols[1] = (sumi_vec2){ -m.cols[1].x * inv,  m.cols[0].x * inv };
+    r.cols[0] = sumi_vec2_make(  m.cols[1].y * inv, -m.cols[0].y * inv );
+    r.cols[1] = sumi_vec2_make( -m.cols[1].x * inv,  m.cols[0].x * inv );
     return r;
 }
 
 SUMI_INLINE sumi_mat3 sumi_mat3_identity(void) {
     sumi_mat3 r;
-    r.cols[0] = (sumi_vec3){ 1.0f, 0.0f, 0.0f };
-    r.cols[1] = (sumi_vec3){ 0.0f, 1.0f, 0.0f };
-    r.cols[2] = (sumi_vec3){ 0.0f, 0.0f, 1.0f };
+    r.cols[0] = sumi_vec3_make( 1.0f, 0.0f, 0.0f );
+    r.cols[1] = sumi_vec3_make( 0.0f, 1.0f, 0.0f );
+    r.cols[2] = sumi_vec3_make( 0.0f, 0.0f, 1.0f );
     return r;
 }
 SUMI_INLINE sumi_mat3 sumi_mat3_from_cols(sumi_vec3 c0, sumi_vec3 c1, sumi_vec3 c2) {
@@ -448,9 +455,9 @@ SUMI_INLINE sumi_vec3 sumi_mat3_mul_vec3(sumi_mat3 a, sumi_vec3 v) {
 }
 SUMI_INLINE sumi_mat3 sumi_mat3_transpose(sumi_mat3 m) {
     sumi_mat3 r;
-    r.cols[0] = (sumi_vec3){ m.cols[0].x, m.cols[1].x, m.cols[2].x };
-    r.cols[1] = (sumi_vec3){ m.cols[0].y, m.cols[1].y, m.cols[2].y };
-    r.cols[2] = (sumi_vec3){ m.cols[0].z, m.cols[1].z, m.cols[2].z };
+    r.cols[0] = sumi_vec3_make( m.cols[0].x, m.cols[1].x, m.cols[2].x );
+    r.cols[1] = sumi_vec3_make( m.cols[0].y, m.cols[1].y, m.cols[2].y );
+    r.cols[2] = sumi_vec3_make( m.cols[0].z, m.cols[1].z, m.cols[2].z );
     return r;
 }
 SUMI_INLINE float sumi_mat3_determinant(sumi_mat3 m) {
@@ -565,9 +572,9 @@ SUMI_INLINE sumi_mat3 sumi_quat_to_mat3(sumi_quat q) {
     float xy = x * y2, xz = x * z2, yz = y * z2;
     float wx = w * x2, wy = w * y2, wz = w * z2;
     return sumi_mat3_from_cols(
-        (sumi_vec3){ 1.0f - (yy + zz), xy + wz, xz - wy },
-        (sumi_vec3){ xy - wz, 1.0f - (xx + zz), yz + wx },
-        (sumi_vec3){ xz + wy, yz - wx, 1.0f - (xx + yy) });
+        sumi_vec3_make( 1.0f - (yy + zz), xy + wz, xz - wy ),
+        sumi_vec3_make( xy - wz, 1.0f - (xx + zz), yz + wx ),
+        sumi_vec3_make( xz + wy, yz - wx, 1.0f - (xx + yy) ));
 }
 SUMI_INLINE sumi_mat4 sumi_quat_to_mat4(sumi_quat q); /* defined after sumi_mat4 helpers */
 
@@ -578,10 +585,10 @@ SUMI_INLINE sumi_quat sumi_quat_from_to(sumi_vec3 a, sumi_vec3 b) {
     if (d <= -1.0f + SUMI_C_EPSILON) {
         /* Antiparallel: rotate 180 degrees about any axis orthogonal to a. */
         sumi_vec3 h = (fabsf(a.x) < 0.57735026919f)
-            ? (sumi_vec3){ 1.0f, 0.0f, 0.0f }
+            ? sumi_vec3_make( 1.0f, 0.0f, 0.0f )
             : ((fabsf(a.y) < 0.57735026919f)
-                ? (sumi_vec3){ 0.0f, 1.0f, 0.0f }
-                : (sumi_vec3){ 0.0f, 0.0f, 1.0f });
+                ? sumi_vec3_make( 0.0f, 1.0f, 0.0f )
+                : sumi_vec3_make( 0.0f, 0.0f, 1.0f ));
         sumi_vec3 axis = sumi_vec3_normalize(sumi_vec3_cross(a, h));
         return sumi_quat_xyzw(axis.x, axis.y, axis.z, 0.0f);
     }
@@ -598,8 +605,8 @@ SUMI_INLINE sumi_quat sumi_quat_look_rotation(sumi_vec3 forward, sumi_vec3 up) {
     if (sumi_vec3_length(x) <= SUMI_C_EPSILON) {
         /* up parallel to forward: pick a different hint */
         sumi_vec3 alt = (fabsf(z.y) < 0.999f)
-            ? (sumi_vec3){ 0.0f, 1.0f, 0.0f }
-            : (sumi_vec3){ 1.0f, 0.0f, 0.0f };
+            ? sumi_vec3_make( 0.0f, 1.0f, 0.0f )
+            : sumi_vec3_make( 1.0f, 0.0f, 0.0f );
         x = sumi_vec3_cross(alt, z);
     }
     x = sumi_vec3_normalize(x);
@@ -679,10 +686,10 @@ SUMI_INLINE sumi_mat4 sumi_mat4_sub(sumi_mat4 a, sumi_mat4 b) {
 SUMI_INLINE sumi_mat4 sumi_quat_to_mat4(sumi_quat q) {
     sumi_mat3 r = sumi_quat_to_mat3(q);
     sumi_mat4 m;
-    m.cols[0] = (sumi_vec4){ r.cols[0].x, r.cols[0].y, r.cols[0].z, 0.0f };
-    m.cols[1] = (sumi_vec4){ r.cols[1].x, r.cols[1].y, r.cols[1].z, 0.0f };
-    m.cols[2] = (sumi_vec4){ r.cols[2].x, r.cols[2].y, r.cols[2].z, 0.0f };
-    m.cols[3] = (sumi_vec4){ 0.0f, 0.0f, 0.0f, 1.0f };
+    m.cols[0] = sumi_vec4_make( r.cols[0].x, r.cols[0].y, r.cols[0].z, 0.0f );
+    m.cols[1] = sumi_vec4_make( r.cols[1].x, r.cols[1].y, r.cols[1].z, 0.0f );
+    m.cols[2] = sumi_vec4_make( r.cols[2].x, r.cols[2].y, r.cols[2].z, 0.0f );
+    m.cols[3] = sumi_vec4_make( 0.0f, 0.0f, 0.0f, 1.0f );
     return m;
 }
 
@@ -902,10 +909,10 @@ SUMI_INLINE sumi_mat4 sumi_mat4_transpose(sumi_mat4 m) {
     return r;
 #else
     sumi_mat4 r;
-    r.cols[0] = (sumi_vec4){ m.cols[0].x, m.cols[1].x, m.cols[2].x, m.cols[3].x };
-    r.cols[1] = (sumi_vec4){ m.cols[0].y, m.cols[1].y, m.cols[2].y, m.cols[3].y };
-    r.cols[2] = (sumi_vec4){ m.cols[0].z, m.cols[1].z, m.cols[2].z, m.cols[3].z };
-    r.cols[3] = (sumi_vec4){ m.cols[0].w, m.cols[1].w, m.cols[2].w, m.cols[3].w };
+    r.cols[0] = sumi_vec4_make( m.cols[0].x, m.cols[1].x, m.cols[2].x, m.cols[3].x );
+    r.cols[1] = sumi_vec4_make( m.cols[0].y, m.cols[1].y, m.cols[2].y, m.cols[3].y );
+    r.cols[2] = sumi_vec4_make( m.cols[0].z, m.cols[1].z, m.cols[2].z, m.cols[3].z );
+    r.cols[3] = sumi_vec4_make( m.cols[0].w, m.cols[1].w, m.cols[2].w, m.cols[3].w );
     return r;
 #endif
 }
@@ -1086,17 +1093,17 @@ SUMI_INLINE sumi_mat4 sumi_mat4_inverse_rigid(sumi_mat4 m) {
 
 SUMI_INLINE sumi_mat4 sumi_mat4_inverse_affine(sumi_mat4 m) {
     sumi_mat3 a = sumi_mat3_from_cols(
-        (sumi_vec3){ m.cols[0].x, m.cols[0].y, m.cols[0].z },
-        (sumi_vec3){ m.cols[1].x, m.cols[1].y, m.cols[1].z },
-        (sumi_vec3){ m.cols[2].x, m.cols[2].y, m.cols[2].z });
+        sumi_vec3_make( m.cols[0].x, m.cols[0].y, m.cols[0].z ),
+        sumi_vec3_make( m.cols[1].x, m.cols[1].y, m.cols[1].z ),
+        sumi_vec3_make( m.cols[2].x, m.cols[2].y, m.cols[2].z ));
     sumi_mat3 ia = sumi_mat3_inverse(a);
     sumi_vec3 t = { m.cols[3].x, m.cols[3].y, m.cols[3].z };
     sumi_vec3 nt = sumi_vec3_neg(sumi_mat3_mul_vec3(ia, t));
     sumi_mat4 r;
-    r.cols[0] = (sumi_vec4){ ia.cols[0].x, ia.cols[0].y, ia.cols[0].z, 0.0f };
-    r.cols[1] = (sumi_vec4){ ia.cols[1].x, ia.cols[1].y, ia.cols[1].z, 0.0f };
-    r.cols[2] = (sumi_vec4){ ia.cols[2].x, ia.cols[2].y, ia.cols[2].z, 0.0f };
-    r.cols[3] = (sumi_vec4){ nt.x, nt.y, nt.z, 1.0f };
+    r.cols[0] = sumi_vec4_make( ia.cols[0].x, ia.cols[0].y, ia.cols[0].z, 0.0f );
+    r.cols[1] = sumi_vec4_make( ia.cols[1].x, ia.cols[1].y, ia.cols[1].z, 0.0f );
+    r.cols[2] = sumi_vec4_make( ia.cols[2].x, ia.cols[2].y, ia.cols[2].z, 0.0f );
+    r.cols[3] = sumi_vec4_make( nt.x, nt.y, nt.z, 1.0f );
     return r;
 }
 
@@ -1107,10 +1114,10 @@ SUMI_INLINE sumi_mat4 sumi_mat4_inverse_affine(sumi_mat4 m) {
 SUMI_INLINE sumi_mat4 sumi_mat4_from_trs(sumi_vec3 t, sumi_quat r, sumi_vec3 s) {
     sumi_mat3 rot = sumi_quat_to_mat3(r);
     sumi_mat4 m;
-    m.cols[0] = (sumi_vec4){ rot.cols[0].x * s.x, rot.cols[0].y * s.x, rot.cols[0].z * s.x, 0.0f };
-    m.cols[1] = (sumi_vec4){ rot.cols[1].x * s.y, rot.cols[1].y * s.y, rot.cols[1].z * s.y, 0.0f };
-    m.cols[2] = (sumi_vec4){ rot.cols[2].x * s.z, rot.cols[2].y * s.z, rot.cols[2].z * s.z, 0.0f };
-    m.cols[3] = (sumi_vec4){ t.x, t.y, t.z, 1.0f };
+    m.cols[0] = sumi_vec4_make( rot.cols[0].x * s.x, rot.cols[0].y * s.x, rot.cols[0].z * s.x, 0.0f );
+    m.cols[1] = sumi_vec4_make( rot.cols[1].x * s.y, rot.cols[1].y * s.y, rot.cols[1].z * s.y, 0.0f );
+    m.cols[2] = sumi_vec4_make( rot.cols[2].x * s.z, rot.cols[2].y * s.z, rot.cols[2].z * s.z, 0.0f );
+    m.cols[3] = sumi_vec4_make( t.x, t.y, t.z, 1.0f );
     return m;
 }
 /* Assumes no shear. Returns false for degenerate (zero-scale) columns.
@@ -1119,14 +1126,14 @@ SUMI_INLINE bool sumi_mat4_decompose_trs(sumi_mat4 m,
                                          sumi_vec3 * SUMI_RESTRICT t,
                                          sumi_quat * SUMI_RESTRICT r,
                                          sumi_vec3 * SUMI_RESTRICT s) {
-    *t = (sumi_vec3){ m.cols[3].x, m.cols[3].y, m.cols[3].z };
+    *t = sumi_vec3_make( m.cols[3].x, m.cols[3].y, m.cols[3].z );
     sumi_vec3 c0 = { m.cols[0].x, m.cols[0].y, m.cols[0].z };
     sumi_vec3 c1 = { m.cols[1].x, m.cols[1].y, m.cols[1].z };
     sumi_vec3 c2 = { m.cols[2].x, m.cols[2].y, m.cols[2].z };
     float sx = sumi_vec3_length(c0), sy = sumi_vec3_length(c1), sz = sumi_vec3_length(c2);
     if (sx <= SUMI_C_EPSILON || sy <= SUMI_C_EPSILON || sz <= SUMI_C_EPSILON) return false;
     if (sumi_mat3_determinant(sumi_mat3_from_cols(c0, c1, c2)) < 0.0f) sx = -sx;
-    *s = (sumi_vec3){ sx, sy, sz };
+    *s = sumi_vec3_make( sx, sy, sz );
     sumi_mat3 rot = sumi_mat3_from_cols(
         sumi_vec3_scale(c0, 1.0f / sx),
         sumi_vec3_scale(c1, 1.0f / sy),
@@ -1144,30 +1151,30 @@ SUMI_INLINE void sumi_onb_duff(sumi_vec3 n, sumi_vec3 * SUMI_RESTRICT t, sumi_ve
     float sg = copysignf(1.0f, n.z);
     float a = -1.0f / (sg + n.z);
     float bb = n.x * n.y * a;
-    *t = (sumi_vec3){ 1.0f + sg * n.x * n.x * a, sg * bb, -sg * n.x };
-    *b = (sumi_vec3){ bb, sg + n.y * n.y * a, -n.y };
+    *t = sumi_vec3_make( 1.0f + sg * n.x * n.x * a, sg * bb, -sg * n.x );
+    *b = sumi_vec3_make( bb, sg + n.y * n.y * a, -n.y );
 }
 
 /* =================================================================================================
  * Dual quaternions (unit: real = rotation, dual = 0.5 * t * real)
  * ================================================================================================= */
 
-SUMI_INLINE sumi_dquat sumi_dquat_identity(void) {
-    sumi_dquat d;
+SUMI_INLINE sumi_dualquat sumi_dualquat_identity(void) {
+    sumi_dualquat d;
     d.real = sumi_quat_identity();
     d.dual = sumi_quat_xyzw(0.0f, 0.0f, 0.0f, 0.0f);
     return d;
 }
-SUMI_INLINE sumi_dquat sumi_dquat_from_rt(sumi_quat r, sumi_vec3 t) {
-    sumi_dquat d;
+SUMI_INLINE sumi_dualquat sumi_dualquat_from_rt(sumi_quat r, sumi_vec3 t) {
+    sumi_dualquat d;
     d.real = r; /* assumed unit */
     sumi_quat tq = sumi_quat_xyzw(t.x, t.y, t.z, 0.0f);
     d.dual = sumi_quat_scale(sumi_quat_mul(tq, r), 0.5f);
     return d;
 }
-SUMI_INLINE sumi_dquat sumi_dquat_normalize(sumi_dquat d) {
+SUMI_INLINE sumi_dualquat sumi_dualquat_normalize(sumi_dualquat d) {
     float n = sumi_quat_length(d.real);
-    if (n <= SUMI_C_EPSILON) return sumi_dquat_identity();
+    if (n <= SUMI_C_EPSILON) return sumi_dualquat_identity();
     float inv = 1.0f / n;
     d.real = sumi_quat_scale(d.real, inv);
     d.dual = sumi_quat_scale(d.dual, inv);
@@ -1177,10 +1184,10 @@ SUMI_INLINE sumi_dquat sumi_dquat_normalize(sumi_dquat d) {
                             d.dual.z - d.real.z * corr, d.dual.w - d.real.w * corr);
     return d;
 }
-SUMI_INLINE sumi_vec3 sumi_dquat_transform_vector(sumi_dquat d, sumi_vec3 v) {
+SUMI_INLINE sumi_vec3 sumi_dualquat_transform_vector(sumi_dualquat d, sumi_vec3 v) {
     return sumi_quat_rotate_vec3(d.real, v);
 }
-SUMI_INLINE sumi_vec3 sumi_dquat_transform_point(sumi_dquat d, sumi_vec3 v) {
+SUMI_INLINE sumi_vec3 sumi_dualquat_transform_point(sumi_dualquat d, sumi_vec3 v) {
     sumi_quat tq = sumi_quat_scale(sumi_quat_mul(d.dual, sumi_quat_conjugate(d.real)), 2.0f);
     sumi_vec3 t = { tq.x, tq.y, tq.z };
     return sumi_vec3_add(sumi_quat_rotate_vec3(d.real, v), t);

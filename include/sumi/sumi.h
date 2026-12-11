@@ -1,21 +1,36 @@
 /**
  * @file sumi.h
  * @brief Sumi (墨) - A lightweight, Cross-Platform (CUDA/Metal/CPU) graphics math library.
- * @version 1.1.0
+ * @version 2.0.0
  * @namespace sumi
+ *
+ * v2 architecture: on CPU/CUDA the heavy math (mat4 ops, inverses, projections,
+ * quaternion ops) delegates to sumi_c.h, so C++ and the SAGE C99 boundary share
+ * ONE SIMD implementation with identical numerical behavior. Metal keeps native
+ * metal_stdlib types (SUMI_USE_NATIVE_TYPES) with equivalent shared formulas.
+ *
+ * QUATERNION LAYOUT (v2 change): sumi::quat now STORES (x, y, z, w), matching
+ * sumi_quat / glTF / Jolt / GPU buffers. q[0] is x (was w in v1.x). The
+ * positional constructor quat(w, x, y, z) keeps its v1 argument order for
+ * backward compatibility; use quat::from_xyzw / quat::from_wxyz to be explicit.
  */
 
 #pragma once
+#define SUMI_HPP
 
-// This header handles the compiler detection (NVCC vs Metal vs Clang/MSVC)
-// and defines the SUMI_CTX macros and native type aliases.
 #include "sumi_platform.h"
+
+#if !SUMI_USE_NATIVE_TYPES
+#include "sumi_c.h"
+#endif
 
 #ifndef __METAL_VERSION__
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#if !defined(SUMI_NO_IOSTREAM)
 #include <iostream>
+#endif
 #endif
 
 // Constant Definitions
@@ -29,33 +44,13 @@
 
 namespace sumi {
 
-// =================================================================================================
-// Forward Declarations
-// =================================================================================================
-#if !SUMI_USE_NATIVE_TYPES
-    struct bvec2;
-    struct bvec3;
-    struct bvec4;
-    struct vec2;
-    struct vec3;
-    struct vec4;
-    struct mat2;
-    struct mat3;
-    struct mat4;
-    struct Sampler2D;
-#endif
-
-// =================================================================================================
-// TYPE DEFINITIONS (CPU / CUDA)
-// =================================================================================================
-// If Metal (SUMI_USE_NATIVE_TYPES) is active, these structs are skipped
-// because they are typedef'd to native SIMD types in sumi_platform.h
-// =================================================================================================
-
 #if !SUMI_USE_NATIVE_TYPES
 
-// operator[] uses a switch instead of (&x)[i]: pointer arithmetic across union
-// members is undefined behavior. Out-of-range indices return the first component.
+// =================================================================================================
+// CPU / CUDA: ergonomic wrappers over the C99 POD core (sumi_c.h)
+// =================================================================================================
+// Layouts match the C PODs exactly; conversions are component-wise and inline
+// to nothing. operator[] uses switches (no pointer arithmetic across unions).
 
 struct bvec2 {
     bool x, y;
@@ -101,14 +96,11 @@ struct vec2 {
     SUMI_CTX explicit vec2(float s) : x(s), y(s) {}
     SUMI_CTX vec2(float _x, float _y) : x(_x), y(_y) {}
 
-    // Accessors
     SUMI_CTX float& operator[](int i) { switch (i) { case 1: return y; default: return x; } }
     SUMI_CTX const float& operator[](int i) const { switch (i) { case 1: return y; default: return x; } }
 
-    // Unary
     SUMI_CTX vec2 operator-() const { return vec2(-x, -y); }
 
-    // Operators
     SUMI_CTX vec2 operator+(const vec2& v) const { return vec2(x+v.x, y+v.y); }
     SUMI_CTX vec2 operator-(const vec2& v) const { return vec2(x-v.x, y-v.y); }
     SUMI_CTX vec2 operator*(const vec2& v) const { return vec2(x*v.x, y*v.y); }
@@ -120,7 +112,6 @@ struct vec2 {
     SUMI_CTX bool operator==(const vec2& v) const { return x == v.x && y == v.y; }
     SUMI_CTX bool operator!=(const vec2& v) const { return !(*this == v); }
 
-    // Assignment
     SUMI_CTX vec2& operator+=(const vec2& v) { x+=v.x; y+=v.y; return *this; }
     SUMI_CTX vec2& operator-=(const vec2& v) { x-=v.x; y-=v.y; return *this; }
     SUMI_CTX vec2& operator*=(const vec2& v) { x*=v.x; y*=v.y; return *this; }
@@ -130,7 +121,6 @@ struct vec2 {
     SUMI_CTX vec2& operator*=(float s) { x*=s; y*=s; return *this; }
     SUMI_CTX vec2& operator/=(float s) { x/=s; y/=s; return *this; }
 
-    // Swizzles (Basic)
     SUMI_CTX vec2 xy() const { return vec2(x,y); }
     SUMI_CTX vec2 yx() const { return vec2(y,x); }
     SUMI_CTX vec2 xx() const { return vec2(x,x); }
@@ -173,7 +163,6 @@ struct vec3 {
     SUMI_CTX vec3& operator*=(float s) { x*=s; y*=s; z*=s; return *this; }
     SUMI_CTX vec3& operator/=(float s) { x/=s; y/=s; z/=s; return *this; }
 
-    // Swizzles
     SUMI_CTX vec2 xy() const { return vec2(x, y); }
     SUMI_CTX vec2 xz() const { return vec2(x, z); }
     SUMI_CTX vec2 yz() const { return vec2(y, z); }
@@ -253,6 +242,20 @@ inline SUMI_CTX vec2 operator-(float s, const vec2& v) { return vec2(s-v.x, s-v.
 inline SUMI_CTX vec3 operator-(float s, const vec3& v) { return vec3(s-v.x, s-v.y, s-v.z); }
 inline SUMI_CTX vec4 operator-(float s, const vec4& v) { return vec4(s-v.x, s-v.y, s-v.z, s-v.w); }
 
+// -------------------------------------------------------------------------------------------------
+// C-core conversions (component-wise; inline to register moves)
+// -------------------------------------------------------------------------------------------------
+namespace detail {
+
+SUMI_CTX inline sumi_vec2 to_c(const vec2& v) { sumi_vec2 c = { v.x, v.y }; return c; }
+SUMI_CTX inline sumi_vec3 to_c(const vec3& v) { sumi_vec3 c = { v.x, v.y, v.z }; return c; }
+SUMI_CTX inline sumi_vec4 to_c(const vec4& v) { sumi_vec4 c = { v.x, v.y, v.z, v.w }; return c; }
+SUMI_CTX inline vec2 from_c(const sumi_vec2& c) { vec2 v; v.x = c.x; v.y = c.y; return v; }
+SUMI_CTX inline vec3 from_c(const sumi_vec3& c) { vec3 v; v.x = c.x; v.y = c.y; v.z = c.z; return v; }
+SUMI_CTX inline vec4 from_c(const sumi_vec4& c) { vec4 v; v.x = c.x; v.y = c.y; v.z = c.z; v.w = c.w; return v; }
+
+} // namespace detail
+
 struct mat2 {
     vec2 cols[2];
     SUMI_CTX mat2() {
@@ -264,7 +267,6 @@ struct mat2 {
     SUMI_CTX mat2(const vec2& c0, const vec2& c1) {
         cols[0] = c0; cols[1] = c1;
     }
-    // Column-major construction
     SUMI_CTX mat2(float x0, float y0,
                   float x1, float y1) {
         cols[0] = vec2(x0,y0); cols[1] = vec2(x1,y1);
@@ -283,7 +285,6 @@ struct mat2 {
     SUMI_CTX bool operator==(const mat2& m) const { return cols[0] == m[0] && cols[1] == m[1]; }
     SUMI_CTX bool operator!=(const mat2& m) const { return !(*this == m); }
 
-    // Column-wise linear combination: vectorizes cleanly, no scalar inner loop.
     SUMI_CTX mat2 operator*(const mat2& m) const {
         return mat2(cols[0]*m[0].x + cols[1]*m[0].y,
                     cols[0]*m[1].x + cols[1]*m[1].y);
@@ -304,7 +305,6 @@ struct mat3 {
     SUMI_CTX mat3(const vec3& c0, const vec3& c1, const vec3& c2) {
         cols[0] = c0; cols[1] = c1; cols[2] = c2;
     }
-    // Column-major construction
     SUMI_CTX mat3(float x0, float y0, float z0,
                   float x1, float y1, float z1,
                   float x2, float y2, float z2) {
@@ -367,114 +367,80 @@ struct mat4 {
     SUMI_CTX bool operator==(const mat4& m) const { return cols[0] == m[0] && cols[1] == m[1] && cols[2] == m[2] && cols[3] == m[3]; }
     SUMI_CTX bool operator!=(const mat4& m) const { return !(*this == m); }
 
-    // result.column[i] = sum_k this.column[k] * m.column[i].component[k]
-    // memcpy into SIMD registers keeps the loads aliasing-clean; the compiler
-    // folds them into plain vector loads.
-    SUMI_CTX mat4 operator*(const mat4& m) const {
-#if SUMI_HAS_NEON
-        float32x4_t c0, c1, c2, c3;
-        std::memcpy(&c0, &cols[0], 16);
-        std::memcpy(&c1, &cols[1], 16);
-        std::memcpy(&c2, &cols[2], 16);
-        std::memcpy(&c3, &cols[3], 16);
-        mat4 res;
-        for (int i = 0; i < 4; ++i) {
-            float32x4_t mi;
-            std::memcpy(&mi, &m.cols[i], 16);
-            float32x4_t r = vmulq_laneq_f32(c0, mi, 0);
-            r = vmlaq_laneq_f32(r, c1, mi, 1);
-            r = vmlaq_laneq_f32(r, c2, mi, 2);
-            r = vmlaq_laneq_f32(r, c3, mi, 3);
-            std::memcpy(&res.cols[i], &r, 16);
-        }
-        return res;
-#elif SUMI_HAS_SSE2
-        __m128 c0, c1, c2, c3;
-        std::memcpy(&c0, &cols[0], 16);
-        std::memcpy(&c1, &cols[1], 16);
-        std::memcpy(&c2, &cols[2], 16);
-        std::memcpy(&c3, &cols[3], 16);
-        mat4 res;
-        for (int i = 0; i < 4; ++i) {
-            __m128 mi;
-            std::memcpy(&mi, &m.cols[i], 16);
-            __m128 r = _mm_mul_ps(c0, _mm_shuffle_ps(mi, mi, _MM_SHUFFLE(0,0,0,0)));
-            r = _mm_add_ps(r, _mm_mul_ps(c1, _mm_shuffle_ps(mi, mi, _MM_SHUFFLE(1,1,1,1))));
-            r = _mm_add_ps(r, _mm_mul_ps(c2, _mm_shuffle_ps(mi, mi, _MM_SHUFFLE(2,2,2,2))));
-            r = _mm_add_ps(r, _mm_mul_ps(c3, _mm_shuffle_ps(mi, mi, _MM_SHUFFLE(3,3,3,3))));
-            std::memcpy(&res.cols[i], &r, 16);
-        }
-        return res;
-#else
-        return mat4(cols[0]*m[0].x + cols[1]*m[0].y + cols[2]*m[0].z + cols[3]*m[0].w,
-                    cols[0]*m[1].x + cols[1]*m[1].y + cols[2]*m[1].z + cols[3]*m[1].w,
-                    cols[0]*m[2].x + cols[1]*m[2].y + cols[2]*m[2].z + cols[3]*m[2].w,
-                    cols[0]*m[3].x + cols[1]*m[3].y + cols[2]*m[3].z + cols[3]*m[3].w);
-#endif
-    }
-    SUMI_CTX vec4 operator*(const vec4& v) const {
-#if SUMI_HAS_NEON
-        float32x4_t c0, c1, c2, c3, vv;
-        std::memcpy(&c0, &cols[0], 16);
-        std::memcpy(&c1, &cols[1], 16);
-        std::memcpy(&c2, &cols[2], 16);
-        std::memcpy(&c3, &cols[3], 16);
-        std::memcpy(&vv, &v, 16);
-        float32x4_t r = vmulq_laneq_f32(c0, vv, 0);
-        r = vmlaq_laneq_f32(r, c1, vv, 1);
-        r = vmlaq_laneq_f32(r, c2, vv, 2);
-        r = vmlaq_laneq_f32(r, c3, vv, 3);
-        vec4 res;
-        std::memcpy(&res, &r, 16);
-        return res;
-#elif SUMI_HAS_SSE2
-        __m128 c0, c1, c2, c3, vv;
-        std::memcpy(&c0, &cols[0], 16);
-        std::memcpy(&c1, &cols[1], 16);
-        std::memcpy(&c2, &cols[2], 16);
-        std::memcpy(&c3, &cols[3], 16);
-        std::memcpy(&vv, &v, 16);
-        __m128 r = _mm_mul_ps(c0, _mm_shuffle_ps(vv, vv, _MM_SHUFFLE(0,0,0,0)));
-        r = _mm_add_ps(r, _mm_mul_ps(c1, _mm_shuffle_ps(vv, vv, _MM_SHUFFLE(1,1,1,1))));
-        r = _mm_add_ps(r, _mm_mul_ps(c2, _mm_shuffle_ps(vv, vv, _MM_SHUFFLE(2,2,2,2))));
-        r = _mm_add_ps(r, _mm_mul_ps(c3, _mm_shuffle_ps(vv, vv, _MM_SHUFFLE(3,3,3,3))));
-        vec4 res;
-        std::memcpy(&res, &r, 16);
-        return res;
-#else
-        return vec4(cols[0]*v.x + cols[1]*v.y + cols[2]*v.z + cols[3]*v.w);
-#endif
-    }
+    // Delegated to the shared C SIMD core (sumi_mat4_mul / sumi_mat4_mul_vec4).
+    SUMI_CTX mat4 operator*(const mat4& m) const;
+    SUMI_CTX vec4 operator*(const vec4& v) const;
 };
 
 inline SUMI_CTX mat2 operator*(float s, const mat2& m) { return m * s; }
 inline SUMI_CTX mat3 operator*(float s, const mat3& m) { return m * s; }
 inline SUMI_CTX mat4 operator*(float s, const mat4& m) { return m * s; }
 
-#endif // !SUMI_USE_NATIVE_TYPES
+namespace detail {
 
-// =================================================================================================
-// Quaternion (shared by all backends)
-// =================================================================================================
-// Layout is (w, x, y, z): the scalar part comes FIRST, both in the constructor
-// and in operator[]. glTF / GLSL / Jolt store (x, y, z, w) instead — cross that
-// boundary with quatFromXYZW / quatToXYZW below, never with a reinterpret cast.
-// Metal has no native w-first quaternion, so this struct is used there too.
+SUMI_CTX inline sumi_mat2 to_c(const mat2& m) {
+    sumi_mat2 c; c.cols[0] = to_c(m.cols[0]); c.cols[1] = to_c(m.cols[1]); return c;
+}
+SUMI_CTX inline sumi_mat3 to_c(const mat3& m) {
+    sumi_mat3 c;
+    for (int i = 0; i < 3; ++i) c.cols[i] = to_c(m.cols[i]);
+    return c;
+}
+SUMI_CTX inline sumi_mat4 to_c(const mat4& m) {
+    sumi_mat4 c;
+    for (int i = 0; i < 4; ++i) c.cols[i] = to_c(m.cols[i]);
+    return c;
+}
+SUMI_CTX inline mat2 from_c(const sumi_mat2& c) {
+    mat2 m; m.cols[0] = from_c(c.cols[0]); m.cols[1] = from_c(c.cols[1]); return m;
+}
+SUMI_CTX inline mat3 from_c(const sumi_mat3& c) {
+    mat3 m;
+    for (int i = 0; i < 3; ++i) m.cols[i] = from_c(c.cols[i]);
+    return m;
+}
+SUMI_CTX inline mat4 from_c(const sumi_mat4& c) {
+    mat4 m;
+    for (int i = 0; i < 4; ++i) m.cols[i] = from_c(c.cols[i]);
+    return m;
+}
+
+} // namespace detail
+
+SUMI_CTX inline mat4 mat4::operator*(const mat4& m) const {
+    return detail::from_c(sumi_mat4_mul(detail::to_c(*this), detail::to_c(m)));
+}
+SUMI_CTX inline vec4 mat4::operator*(const vec4& v) const {
+    return detail::from_c(sumi_mat4_mul_vec4(detail::to_c(*this), detail::to_c(v)));
+}
+
+// -------------------------------------------------------------------------------------------------
+// Quaternion: (x, y, z, w) STORAGE (v2 change; q[0] == x).
+// The positional constructor keeps the v1 (w, x, y, z) argument order.
+// -------------------------------------------------------------------------------------------------
 
 struct quat {
-    union { float w, r; };
     union { float x, i; };
     union { float y, j; };
     union { float z, k; };
+    union { float w, r; };
 
-    SUMI_CTX quat() : w(1.0f), x(0.0f), y(0.0f), z(0.0f) {}
-    SUMI_CTX explicit quat(float s) : w(s), x(0.0f), y(0.0f), z(0.0f) {}
-    SUMI_CTX quat(float _w, float _x, float _y, float _z) : w(_w), x(_x), y(_y), z(_z) {}
-    SUMI_CTX quat(float _w, const vec3& v) : w(_w), x(v.x), y(v.y), z(v.z) {}
+    SUMI_CTX quat() : x(0.0f), y(0.0f), z(0.0f), w(1.0f) {}
+    SUMI_CTX explicit quat(float s) : x(0.0f), y(0.0f), z(0.0f), w(s) {}
+    // Backward-compatible positional order: (w, x, y, z).
+    SUMI_CTX quat(float _w, float _x, float _y, float _z) : x(_x), y(_y), z(_z), w(_w) {}
+    SUMI_CTX quat(float _w, const vec3& v) : x(v.x), y(v.y), z(v.z), w(_w) {}
 
-    // Index order matches storage: 0 -> w, 1 -> x, 2 -> y, 3 -> z.
-    SUMI_CTX float& operator[](int idx) { switch (idx) { case 1: return x; case 2: return y; case 3: return z; default: return w; } }
-    SUMI_CTX const float& operator[](int idx) const { switch (idx) { case 1: return x; case 2: return y; case 3: return z; default: return w; } }
+    static SUMI_CTX quat from_xyzw(float x_, float y_, float z_, float w_) {
+        quat q; q.x = x_; q.y = y_; q.z = z_; q.w = w_; return q;
+    }
+    static SUMI_CTX quat from_wxyz(float w_, float x_, float y_, float z_) { return quat(w_, x_, y_, z_); }
+    static SUMI_CTX quat from_c(const sumi_quat& c) { return quat(c.w, c.x, c.y, c.z); }
+    SUMI_CTX sumi_quat to_c() const { sumi_quat c = { x, y, z, w }; return c; }
+
+    // Index order matches storage: 0 -> x, 1 -> y, 2 -> z, 3 -> w.
+    SUMI_CTX float& operator[](int idx) { switch (idx) { case 0: return x; case 1: return y; case 2: return z; default: return w; } }
+    SUMI_CTX const float& operator[](int idx) const { switch (idx) { case 0: return x; case 1: return y; case 2: return z; default: return w; } }
 
     SUMI_CTX quat operator-() const { return quat(-w, -x, -y, -z); }
     SUMI_CTX quat operator+(const quat& q) const { return quat(w+q.w, x+q.x, y+q.y, z+q.z); }
@@ -489,38 +455,26 @@ struct quat {
     SUMI_CTX bool operator!=(const quat& q) const { return !(*this == q); }
 
     SUMI_CTX quat operator*(const quat& q) const {
-        return quat(
-            w*q.w - x*q.x - y*q.y - z*q.z,
-            w*q.x + x*q.w + y*q.z - z*q.y,
-            w*q.y - x*q.z + y*q.w + z*q.x,
-            w*q.z + x*q.y - y*q.x + z*q.w
-        );
+        return quat::from_c(sumi_quat_mul(to_c(), q.to_c()));
     }
     SUMI_CTX quat& operator*=(const quat& q) { *this = *this * q; return *this; }
 };
 
 inline SUMI_CTX quat operator*(float s, const quat& q) { return q * s; }
 
-// =================================================================================================
-// Texture Support (CPU / CUDA only; Metal uses its own texture objects)
-// =================================================================================================
+// -------------------------------------------------------------------------------------------------
+// Texture support (CPU / CUDA)
+// -------------------------------------------------------------------------------------------------
 
-#if !SUMI_USE_NATIVE_TYPES
 struct Sampler2D {
     int w, h;
     vec4* data;
 };
-#endif
 
-// =================================================================================================
-// Standard Math Functions (CPU / CUDA)
-// =================================================================================================
-// On Metal these are provided by metal_stdlib via the `using` declarations in
-// sumi_platform.h. Only the custom CPU/CUDA structs need the definitions below.
+// -------------------------------------------------------------------------------------------------
+// Scalar & vector math (GLSL-style; same surface as v1)
+// -------------------------------------------------------------------------------------------------
 
-#if !SUMI_USE_NATIVE_TYPES
-
-// Scalar Wrappers
 SUMI_CTX inline float radians(float d) { return d * (SUMI_PI / 180.0f); }
 SUMI_CTX inline float degrees(float r) { return r * (180.0f / SUMI_PI); }
 SUMI_CTX inline float min(float a, float b) { return (a < b) ? a : b; }
@@ -556,7 +510,6 @@ SUMI_CTX inline float pow(float x, float y) { return ::powf(x, y); }
 SUMI_CTX inline float log(float x) { return ::logf(x); }
 SUMI_CTX inline float log2(float x) { return ::log2f(x); }
 
-// Vector Functions (Generics)
 #define DEFINE_VEC_OP1(func_name, op_call) \
     SUMI_CTX inline vec2 func_name(const vec2& v) { return vec2(op_call(v.x), op_call(v.y)); } \
     SUMI_CTX inline vec3 func_name(const vec3& v) { return vec3(op_call(v.x), op_call(v.y), op_call(v.z)); } \
@@ -603,7 +556,6 @@ DEFINE_VEC_OP2_SCALAR(max, max)
 DEFINE_VEC_OP2_SCALAR(mod, mod)
 DEFINE_VEC_OP2_SCALAR(pow, pow)
 
-// Clamp specializations
 SUMI_CTX inline vec2 clamp(const vec2& v, float minVal, float maxVal) { return vec2(clamp(v.x, minVal, maxVal), clamp(v.y, minVal, maxVal)); }
 SUMI_CTX inline vec3 clamp(const vec3& v, float minVal, float maxVal) { return vec3(clamp(v.x, minVal, maxVal), clamp(v.y, minVal, maxVal), clamp(v.z, minVal, maxVal)); }
 SUMI_CTX inline vec4 clamp(const vec4& v, float minVal, float maxVal) { return vec4(clamp(v.x, minVal, maxVal), clamp(v.y, minVal, maxVal), clamp(v.z, minVal, maxVal), clamp(v.w, minVal, maxVal)); }
@@ -611,15 +563,12 @@ SUMI_CTX inline vec2 clamp(const vec2& v, const vec2& minVal, const vec2& maxVal
 SUMI_CTX inline vec3 clamp(const vec3& v, const vec3& minVal, const vec3& maxVal) { return vec3(clamp(v.x, minVal.x, maxVal.x), clamp(v.y, minVal.y, maxVal.y), clamp(v.z, minVal.z, maxVal.z)); }
 SUMI_CTX inline vec4 clamp(const vec4& v, const vec4& minVal, const vec4& maxVal) { return vec4(clamp(v.x, minVal.x, maxVal.x), clamp(v.y, minVal.y, maxVal.y), clamp(v.z, minVal.z, maxVal.z), clamp(v.w, minVal.w, maxVal.w)); }
 
-// Mix specializations
 SUMI_CTX inline vec2 mix(const vec2& x, const vec2& y, float a) { return x * (1.0f - a) + y * a; }
 SUMI_CTX inline vec3 mix(const vec3& x, const vec3& y, float a) { return x * (1.0f - a) + y * a; }
 SUMI_CTX inline vec4 mix(const vec4& x, const vec4& y, float a) { return x * (1.0f - a) + y * a; }
 SUMI_CTX inline vec2 mix(const vec2& x, const vec2& y, const vec2& a) { return x * (vec2(1.0f) - a) + y * a; }
 SUMI_CTX inline vec3 mix(const vec3& x, const vec3& y, const vec3& a) { return x * (vec3(1.0f) - a) + y * a; }
 SUMI_CTX inline vec4 mix(const vec4& x, const vec4& y, const vec4& a) { return x * (vec4(1.0f) - a) + y * a; }
-
-// Step and smoothstep specializations
 SUMI_CTX inline vec2 step(float edge, const vec2& x) { return vec2(step(edge, x.x), step(edge, x.y)); }
 SUMI_CTX inline vec3 step(float edge, const vec3& x) { return vec3(step(edge, x.x), step(edge, x.y), step(edge, x.z)); }
 SUMI_CTX inline vec4 step(float edge, const vec4& x) { return vec4(step(edge, x.x), step(edge, x.y), step(edge, x.z), step(edge, x.w)); }
@@ -634,95 +583,59 @@ SUMI_CTX inline vec2 smoothstep(const vec2& edge0, const vec2& edge1, const vec2
 SUMI_CTX inline vec3 smoothstep(const vec3& edge0, const vec3& edge1, const vec3& x) { return vec3(smoothstep(edge0.x, edge1.x, x.x), smoothstep(edge0.y, edge1.y, x.y), smoothstep(edge0.z, edge1.z, x.z)); }
 SUMI_CTX inline vec4 smoothstep(const vec4& edge0, const vec4& edge1, const vec4& x) { return vec4(smoothstep(edge0.x, edge1.x, x.x), smoothstep(edge0.y, edge1.y, x.y), smoothstep(edge0.z, edge1.z, x.z), smoothstep(edge0.w, edge1.w, x.w)); }
 
-// Floating point fused multiply-add
 SUMI_CTX inline vec2 fma(const vec2& a, const vec2& b, const vec2& c) { return vec2(fma(a.x, b.x, c.x), fma(a.y, b.y, c.y)); }
 SUMI_CTX inline vec3 fma(const vec3& a, const vec3& b, const vec3& c) { return vec3(fma(a.x, b.x, c.x), fma(a.y, b.y, c.y), fma(a.z, b.z, c.z)); }
 SUMI_CTX inline vec4 fma(const vec4& a, const vec4& b, const vec4& c) { return vec4(fma(a.x, b.x, c.x), fma(a.y, b.y, c.y), fma(a.z, b.z, c.z), fma(a.w, b.w, c.w)); }
 
-// Relational reductions (Metal imports all/any from metal_stdlib)
 SUMI_CTX inline bool all(const bvec2& v) { return v.x && v.y; }
 SUMI_CTX inline bool all(const bvec3& v) { return v.x && v.y && v.z; }
 SUMI_CTX inline bool all(const bvec4& v) { return v.x && v.y && v.z && v.w; }
 SUMI_CTX inline bool any(const bvec2& v) { return v.x || v.y; }
 SUMI_CTX inline bool any(const bvec3& v) { return v.x || v.y || v.z; }
 SUMI_CTX inline bool any(const bvec4& v) { return v.x || v.y || v.z || v.w; }
-
-// Geometric Functions
-SUMI_CTX inline float dot(const vec2& a, const vec2& b) { return a.x*b.x + a.y*b.y; }
-SUMI_CTX inline float dot(const vec3& a, const vec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
-SUMI_CTX inline float dot(const vec4& a, const vec4& b) { return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w; }
+// Geometric functions (delegated to the C core for identical C/C++ numerics)
+SUMI_CTX inline float dot(const vec2& a, const vec2& b) { return sumi_vec2_dot(detail::to_c(a), detail::to_c(b)); }
+SUMI_CTX inline float dot(const vec3& a, const vec3& b) { return sumi_vec3_dot(detail::to_c(a), detail::to_c(b)); }
+SUMI_CTX inline float dot(const vec4& a, const vec4& b) { return sumi_vec4_dot(detail::to_c(a), detail::to_c(b)); }
 
 SUMI_CTX inline vec3 cross(const vec3& a, const vec3& b) {
-    return vec3(a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x);
+    return detail::from_c(sumi_vec3_cross(detail::to_c(a), detail::to_c(b)));
 }
 
-SUMI_CTX inline float length(const vec2& v) { return sqrt(dot(v, v)); }
-SUMI_CTX inline float length(const vec3& v) { return sqrt(dot(v, v)); }
-SUMI_CTX inline float length(const vec4& v) { return sqrt(dot(v, v)); }
+SUMI_CTX inline float length(const vec2& v) { return sumi_vec2_length(detail::to_c(v)); }
+SUMI_CTX inline float length(const vec3& v) { return sumi_vec3_length(detail::to_c(v)); }
+SUMI_CTX inline float length(const vec4& v) { return sumi_vec4_length(detail::to_c(v)); }
 
-SUMI_CTX inline float distance(const vec2& a, const vec2& b) { return length(a - b); }
-SUMI_CTX inline float distance(const vec3& a, const vec3& b) { return length(a - b); }
-SUMI_CTX inline float distance(const vec4& a, const vec4& b) { return length(a - b); }
+SUMI_CTX inline float distance(const vec2& a, const vec2& b) { return sumi_vec2_distance(detail::to_c(a), detail::to_c(b)); }
+SUMI_CTX inline float distance(const vec3& a, const vec3& b) { return sumi_vec3_distance(detail::to_c(a), detail::to_c(b)); }
+SUMI_CTX inline float distance(const vec4& a, const vec4& b) { return sumi_vec4_distance(detail::to_c(a), detail::to_c(b)); }
 
-// Note: zero-safe on CPU/CUDA (returns a zero vector). metal_stdlib's normalize
-// follows the MSL specification instead.
-SUMI_CTX inline vec2 normalize(const vec2& v) { float l = length(v); return l > SUMI_EPSILON ? v / l : vec2(0.0f); }
-SUMI_CTX inline vec3 normalize(const vec3& v) { float l = length(v); return l > SUMI_EPSILON ? v / l : vec3(0.0f); }
-SUMI_CTX inline vec4 normalize(const vec4& v) { float l = length(v); return l > SUMI_EPSILON ? v / l : vec4(0.0f); }
+SUMI_CTX inline vec2 normalize(const vec2& v) { return detail::from_c(sumi_vec2_normalize(detail::to_c(v))); }
+SUMI_CTX inline vec3 normalize(const vec3& v) { return detail::from_c(sumi_vec3_normalize(detail::to_c(v))); }
+SUMI_CTX inline vec4 normalize(const vec4& v) { return detail::from_c(sumi_vec4_normalize(detail::to_c(v))); }
 
 SUMI_CTX inline vec2 faceforward(const vec2& N, const vec2& I, const vec2& Nref) {
     return dot(Nref, I) < 0.0f ? N : -N;
 }
-
 SUMI_CTX inline vec3 faceforward(const vec3& N, const vec3& I, const vec3& Nref) {
     return dot(Nref, I) < 0.0f ? N : -N;
 }
-
 SUMI_CTX inline vec4 faceforward(const vec4& N, const vec4& I, const vec4& Nref) {
     return dot(Nref, I) < 0.0f ? N : -N;
 }
 
-SUMI_CTX inline vec2 reflect(const vec2& I, const vec2& N) {
-    return I - 2.0f * dot(N, I) * N;
-}
+SUMI_CTX inline vec2 reflect(const vec2& I, const vec2& N) { return detail::from_c(sumi_vec2_reflect(detail::to_c(I), detail::to_c(N))); }
+SUMI_CTX inline vec3 reflect(const vec3& I, const vec3& N) { return detail::from_c(sumi_vec3_reflect(detail::to_c(I), detail::to_c(N))); }
+SUMI_CTX inline vec4 reflect(const vec4& I, const vec4& N) { return detail::from_c(sumi_vec4_reflect(detail::to_c(I), detail::to_c(N))); }
 
-SUMI_CTX inline vec3 reflect(const vec3& I, const vec3& N) {
-    return I - 2.0f * dot(N, I) * N;
-}
+SUMI_CTX inline vec2 refract(const vec2& I, const vec2& N, float eta) { return detail::from_c(sumi_vec2_refract(detail::to_c(I), detail::to_c(N), eta)); }
+SUMI_CTX inline vec3 refract(const vec3& I, const vec3& N, float eta) { return detail::from_c(sumi_vec3_refract(detail::to_c(I), detail::to_c(N), eta)); }
+SUMI_CTX inline vec4 refract(const vec4& I, const vec4& N, float eta) { return detail::from_c(sumi_vec4_refract(detail::to_c(I), detail::to_c(N), eta)); }
 
-SUMI_CTX inline vec4 reflect(const vec4& I, const vec4& N) {
-    return I - 2.0f * dot(N, I) * N;
-}
-
-SUMI_CTX inline vec2 refract(const vec2& I, const vec2& N, float eta) {
-    float d = dot(N, I);
-    float k = 1.0f - eta * eta * (1.0f - d * d);
-    if (k < 0.0f) return vec2(0.0f);
-    else return eta * I - (eta * d + sqrt(k)) * N;
-}
-
-SUMI_CTX inline vec3 refract(const vec3& I, const vec3& N, float eta) {
-    float d = dot(N, I);
-    float k = 1.0f - eta * eta * (1.0f - d * d);
-    if (k < 0.0f) return vec3(0.0f);
-    else return eta * I - (eta * d + sqrt(k)) * N;
-}
-
-SUMI_CTX inline vec4 refract(const vec4& I, const vec4& N, float eta) {
-    float d = dot(N, I);
-    float k = 1.0f - eta * eta * (1.0f - d * d);
-    if (k < 0.0f) return vec4(0.0f);
-    else return eta * I - (eta * d + sqrt(k)) * N;
-}
-
-// Matrix Operations
+// Matrix operations (mat4 delegated to the C SIMD core)
 SUMI_CTX inline mat2 transpose(const mat2& m) {
-    return mat2(
-        m[0][0], m[1][0],
-        m[0][1], m[1][1]
-    );
+    return mat2(m[0][0], m[1][0], m[0][1], m[1][1]);
 }
-
 SUMI_CTX inline mat3 transpose(const mat3& m) {
     return mat3(
         m[0][0], m[1][0], m[2][0],
@@ -730,33 +643,212 @@ SUMI_CTX inline mat3 transpose(const mat3& m) {
         m[0][2], m[1][2], m[2][2]
     );
 }
-
 SUMI_CTX inline mat4 transpose(const mat4& m) {
-    return mat4(
-        m[0][0], m[1][0], m[2][0], m[3][0],
-        m[0][1], m[1][1], m[2][1], m[3][1],
-        m[0][2], m[1][2], m[2][2], m[3][2],
-        m[0][3], m[1][3], m[2][3], m[3][3]
+    return detail::from_c(sumi_mat4_transpose(detail::to_c(m)));
+}
+
+SUMI_CTX inline float determinant(const mat2& m) { return sumi_mat2_determinant(detail::to_c(m)); }
+SUMI_CTX inline float determinant(const mat3& m) { return sumi_mat3_determinant(detail::to_c(m)); }
+SUMI_CTX inline float determinant(const mat4& m) { return sumi_mat4_determinant(detail::to_c(m)); }
+
+SUMI_CTX inline mat2 inverse(const mat2& m) { return detail::from_c(sumi_mat2_inverse(detail::to_c(m))); }
+SUMI_CTX inline mat3 inverse(const mat3& m) { return detail::from_c(sumi_mat3_inverse(detail::to_c(m))); }
+SUMI_CTX inline mat4 inverse(const mat4& m) { return detail::from_c(sumi_mat4_inverse(detail::to_c(m))); }
+
+SUMI_CTX inline mat4 inverseRigid(const mat4& m) { return detail::from_c(sumi_mat4_inverse_rigid(detail::to_c(m))); }
+SUMI_CTX inline mat4 inverseAffine(const mat4& m) { return detail::from_c(sumi_mat4_inverse_affine(detail::to_c(m))); }
+
+// Projections (delegated where the C core provides them)
+SUMI_CTX inline mat4 perspectiveRH_NO(float fovy, float aspect, float zNear, float zFar) {
+    return detail::from_c(sumi_mat4_perspective_rh_no(fovy, aspect, zNear, zFar));
+}
+SUMI_CTX inline mat4 perspectiveRH_ZO(float fovy, float aspect, float zNear, float zFar) {
+    return detail::from_c(sumi_mat4_perspective_rh_zo(fovy, aspect, zNear, zFar));
+}
+SUMI_CTX inline mat4 perspectiveReverseZ(float fovy, float aspect, float zNear, float zFar) {
+    return detail::from_c(sumi_mat4_perspective_rh_rev_z(fovy, aspect, zNear, zFar));
+}
+SUMI_CTX inline mat4 perspectiveInfiniteReverseZ(float fovy, float aspect, float zNear) {
+    return detail::from_c(sumi_mat4_perspective_rh_rev_z_inf(fovy, aspect, zNear));
+}
+SUMI_CTX inline mat4 perspective(float fovy, float aspect, float zNear, float zFar) {
+    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
+}
+SUMI_CTX inline mat4 perspectiveRH(float fovy, float aspect, float zNear, float zFar) {
+    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
+}
+SUMI_CTX inline mat4 orthoRH_NO(float left, float right, float bottom, float top, float zNear, float zFar) {
+    return detail::from_c(sumi_mat4_ortho_rh_no(left, right, bottom, top, zNear, zFar));
+}
+SUMI_CTX inline mat4 orthoRH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
+    return detail::from_c(sumi_mat4_ortho_rh_zo(left, right, bottom, top, zNear, zFar));
+}
+SUMI_CTX inline mat4 ortho(float left, float right, float bottom, float top, float zNear, float zFar) {
+    return orthoRH_NO(left, right, bottom, top, zNear, zFar);
+}
+SUMI_CTX inline mat4 lookAtRH(const vec3& eye, const vec3& center, const vec3& up) {
+    return detail::from_c(sumi_mat4_look_at_rh(detail::to_c(eye), detail::to_c(center), detail::to_c(up)));
+}
+SUMI_CTX inline mat4 lookAtLH(const vec3& eye, const vec3& center, const vec3& up) {
+    return detail::from_c(sumi_mat4_look_at_lh(detail::to_c(eye), detail::to_c(center), detail::to_c(up)));
+}
+SUMI_CTX inline mat4 lookAt(const vec3& eye, const vec3& center, const vec3& up) {
+    return lookAtRH(eye, center, up);
+}
+
+// Quaternion operations (delegated to the C core)
+SUMI_CTX inline float dot(const quat& a, const quat& b) { return sumi_quat_dot(a.to_c(), b.to_c()); }
+SUMI_CTX inline float length(const quat& q) { return sumi_quat_length(q.to_c()); }
+SUMI_CTX inline quat normalize(const quat& q) { return quat::from_c(sumi_quat_normalize(q.to_c())); }
+SUMI_CTX inline quat conjugate(const quat& q) { return quat::from_c(sumi_quat_conjugate(q.to_c())); }
+SUMI_CTX inline quat inverse(const quat& q) { return quat::from_c(sumi_quat_inverse(q.to_c())); }
+SUMI_CTX inline quat angleAxis(float angle, const vec3& axis) {
+    return quat::from_c(sumi_quat_from_axis_angle(angle, detail::to_c(axis)));
+}
+SUMI_CTX inline mat3 mat3_cast(const quat& q) {
+    return detail::from_c(sumi_quat_to_mat3(sumi_quat_normalize(q.to_c())));
+}
+SUMI_CTX inline mat4 mat4_cast(const quat& q) {
+    return detail::from_c(sumi_quat_to_mat4(sumi_quat_normalize(q.to_c())));
+}
+SUMI_CTX inline vec3 operator*(const quat& q, const vec3& v) {
+    return detail::from_c(sumi_quat_rotate_vec3(q.to_c(), detail::to_c(v)));
+}
+SUMI_CTX inline quat slerp(const quat& x, const quat& y, float a) {
+    return quat::from_c(sumi_quat_slerp(x.to_c(), y.to_c(), a));
+}
+
+// Texture sampling (CPU implementation)
+SUMI_CTX inline vec4 texture(const Sampler2D& sampler, const vec2& uv) {
+    if (!sampler.data) return vec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+    float fx = uv.x - floor(uv.x);
+    float fy = uv.y - floor(uv.y);
+    if(fx < 0) fx += 1.0f;
+    if(fy < 0) fy += 1.0f;
+
+    int tx = (int)(fx * sampler.w);
+    int ty = (int)(fy * sampler.h);
+
+    if(tx < 0) tx = 0;
+    if(tx >= sampler.w) tx = sampler.w - 1;
+    if(ty < 0) ty = 0;
+    if(ty >= sampler.h) ty = sampler.h - 1;
+
+    return sampler.data[ty * sampler.w + tx];
+}
+
+#if !defined(SUMI_NO_IOSTREAM)
+inline std::ostream& operator<<(std::ostream& os, const vec2& v) {
+    os << "(" << v.x << ", " << v.y << ")";
+    return os;
+}
+inline std::ostream& operator<<(std::ostream& os, const vec3& v) {
+    os << "(" << v.x << ", " << v.y << ", " << v.z << ")";
+    return os;
+}
+inline std::ostream& operator<<(std::ostream& os, const vec4& v) {
+    os << "(" << v.x << ", " << v.y << ", " << v.z << ", " << v.w << ")";
+    return os;
+}
+#endif // !SUMI_NO_IOSTREAM
+
+#else // SUMI_USE_NATIVE_TYPES — Metal: native types + equivalent formulas
+
+// -------------------------------------------------------------------------------------------------
+// Quaternion: (x, y, z, w) storage, same convention as the CPU branch.
+// -------------------------------------------------------------------------------------------------
+
+struct quat {
+    union { float x, i; };
+    union { float y, j; };
+    union { float z, k; };
+    union { float w, r; };
+
+    SUMI_CTX quat() : x(0.0f), y(0.0f), z(0.0f), w(1.0f) {}
+    SUMI_CTX explicit quat(float s) : x(0.0f), y(0.0f), z(0.0f), w(s) {}
+    SUMI_CTX quat(float _w, float _x, float _y, float _z) : x(_x), y(_y), z(_z), w(_w) {}
+    SUMI_CTX quat(float _w, const vec3& v) : x(v.x), y(v.y), z(v.z), w(_w) {}
+
+    static SUMI_CTX quat from_xyzw(float x_, float y_, float z_, float w_) {
+        quat q; q.x = x_; q.y = y_; q.z = z_; q.w = w_; return q;
+    }
+    static SUMI_CTX quat from_wxyz(float w_, float x_, float y_, float z_) { return quat(w_, x_, y_, z_); }
+
+    SUMI_CTX float& operator[](int idx) { switch (idx) { case 0: return x; case 1: return y; case 2: return z; default: return w; } }
+    SUMI_CTX const float& operator[](int idx) const { switch (idx) { case 0: return x; case 1: return y; case 2: return z; default: return w; } }
+
+    SUMI_CTX quat operator-() const { return quat(-w, -x, -y, -z); }
+    SUMI_CTX quat operator+(const quat& q) const { return quat(w+q.w, x+q.x, y+q.y, z+q.z); }
+    SUMI_CTX quat operator-(const quat& q) const { return quat(w-q.w, x-q.x, y-q.y, z-q.z); }
+    SUMI_CTX quat operator*(float s) const { return quat(w*s, x*s, y*s, z*s); }
+    SUMI_CTX quat operator/(float s) const { return quat(w/s, x/s, y/s, z/s); }
+    SUMI_CTX quat& operator+=(const quat& q) { w+=q.w; x+=q.x; y+=q.y; z+=q.z; return *this; }
+    SUMI_CTX quat& operator-=(const quat& q) { w-=q.w; x-=q.x; y-=q.y; z-=q.z; return *this; }
+    SUMI_CTX quat& operator*=(float s) { w*=s; x*=s; y*=s; z*=s; return *this; }
+    SUMI_CTX quat& operator/=(float s) { w/=s; x/=s; y/=s; z/=s; return *this; }
+    SUMI_CTX bool operator==(const quat& q) const { return w == q.w && x == q.x && y == q.y && z == q.z; }
+    SUMI_CTX bool operator!=(const quat& q) const { return !(*this == q); }
+
+    SUMI_CTX quat operator*(const quat& q) const {
+        return quat(
+            w*q.w - x*q.x - y*q.y - z*q.z,
+            w*q.x + x*q.w + y*q.z - z*q.y,
+            w*q.y - x*q.z + y*q.w + z*q.x,
+            w*q.z + x*q.y - y*q.x + z*q.w
+        );
+    }
+    SUMI_CTX quat& operator*=(const quat& q) { *this = *this * q; return *this; }
+};
+
+inline SUMI_CTX quat operator*(float s, const quat& q) { return q * s; }
+
+// GLSL-style names metal_stdlib does not provide
+SUMI_CTX inline float radians(float d) { return d * (SUMI_PI / 180.0f); }
+SUMI_CTX inline float degrees(float r) { return r * (180.0f / SUMI_PI); }
+SUMI_CTX inline float inversesqrt(float x) { return metal::rsqrt(x); }
+SUMI_CTX inline vec2 inversesqrt(const vec2& v) { return metal::rsqrt(v); }
+SUMI_CTX inline vec3 inversesqrt(const vec3& v) { return metal::rsqrt(v); }
+SUMI_CTX inline vec4 inversesqrt(const vec4& v) { return metal::rsqrt(v); }
+SUMI_CTX inline float mod(float x, float y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec2 mod(const vec2& x, const vec2& y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec3 mod(const vec3& x, const vec3& y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec4 mod(const vec4& x, const vec4& y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec2 mod(const vec2& x, float y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec3 mod(const vec3& x, float y) { return x - y * floor(x / y); }
+SUMI_CTX inline vec4 mod(const vec4& x, float y) { return x - y * floor(x / y); }
+SUMI_CTX inline float atan(float y, float x) { return metal::atan2(y, x); }
+SUMI_CTX inline vec2 atan(const vec2& y, const vec2& x) { return metal::atan2(y, x); }
+SUMI_CTX inline vec3 atan(const vec3& y, const vec3& x) { return metal::atan2(y, x); }
+SUMI_CTX inline vec4 atan(const vec4& y, const vec4& x) { return metal::atan2(y, x); }
+
+// Matrix inverses (metal_stdlib has no inverse())
+SUMI_CTX inline mat2 inverse(const mat2& m) {
+    float det = determinant(m);
+    if (abs(det) <= SUMI_EPSILON) return mat2(0.0f);
+    float invDet = 1.0f / det;
+    return mat2(
+         m[1][1] * invDet, -m[0][1] * invDet,
+        -m[1][0] * invDet,  m[0][0] * invDet
     );
 }
-
-SUMI_CTX inline float determinant(const mat2& m) {
-    return m[0][0] * m[1][1] - m[1][0] * m[0][1];
+SUMI_CTX inline mat3 inverse(const mat3& m) {
+    float det = determinant(m);
+    if (abs(det) <= SUMI_EPSILON) return mat3(0.0f);
+    float invDet = 1.0f / det;
+    mat3 r(0.0f);
+    r[0][0] =  (m[1][1] * m[2][2] - m[2][1] * m[1][2]) * invDet;
+    r[0][1] = -(m[0][1] * m[2][2] - m[2][1] * m[0][2]) * invDet;
+    r[0][2] =  (m[0][1] * m[1][2] - m[1][1] * m[0][2]) * invDet;
+    r[1][0] = -(m[1][0] * m[2][2] - m[2][0] * m[1][2]) * invDet;
+    r[1][1] =  (m[0][0] * m[2][2] - m[2][0] * m[0][2]) * invDet;
+    r[1][2] = -(m[0][0] * m[1][2] - m[1][0] * m[0][2]) * invDet;
+    r[2][0] =  (m[1][0] * m[2][1] - m[2][0] * m[1][1]) * invDet;
+    r[2][1] = -(m[0][0] * m[2][1] - m[2][0] * m[0][1]) * invDet;
+    r[2][2] =  (m[0][0] * m[1][1] - m[1][0] * m[0][1]) * invDet;
+    return r;
 }
-
-SUMI_CTX inline float determinant(const mat3& m) {
-    float a00 = m[0][0], a01 = m[1][0], a02 = m[2][0];
-    float a10 = m[0][1], a11 = m[1][1], a12 = m[2][1];
-    float a20 = m[0][2], a21 = m[1][2], a22 = m[2][2];
-    return a00 * (a11 * a22 - a12 * a21)
-         - a01 * (a10 * a22 - a12 * a20)
-         + a02 * (a10 * a21 - a11 * a20);
-}
-
-// Branchless cofactor expansion via 2x2 minors of the first and last column pairs.
-// aRC = m[R][C] (column R, row C); b00..b05 are the 2x2 minors of columns 0,1
-// and b06..b11 of columns 2,3, ordered by row pair (01,02,03,12,13,23).
-SUMI_CTX inline float determinant(const mat4& m) {
+SUMI_CTX inline mat4 inverse(const mat4& m) {
     float a00 = m[0][0], a01 = m[0][1], a02 = m[0][2], a03 = m[0][3];
     float a10 = m[1][0], a11 = m[1][1], a12 = m[1][2], a13 = m[1][3];
     float a20 = m[2][0], a21 = m[2][1], a22 = m[2][2], a23 = m[2][3];
@@ -775,77 +867,221 @@ SUMI_CTX inline float determinant(const mat4& m) {
     float b10 = a21 * a33 - a23 * a31;
     float b11 = a22 * a33 - a23 * a32;
 
-    return b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    float det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    float m0 = max(max(abs(a00), abs(a01)), max(abs(a02), abs(a03)));
+    float m1 = max(max(abs(a10), abs(a11)), max(abs(a12), abs(a13)));
+    float m2 = max(max(abs(a20), abs(a21)), max(abs(a22), abs(a23)));
+    float m3 = max(max(abs(a30), abs(a31)), max(abs(a32), abs(a33)));
+    if (abs(det) <= SUMI_EPSILON * (m0 * m1 * m2 * m3)) return mat4(0.0f);
+    float invDet = 1.0f / det;
+
+    mat4 r(1.0f);
+    r[0][0] = ( a11 * b11 - a12 * b10 + a13 * b09) * invDet;
+    r[0][1] = (-a01 * b11 + a02 * b10 - a03 * b09) * invDet;
+    r[0][2] = ( a31 * b05 - a32 * b04 + a33 * b03) * invDet;
+    r[0][3] = (-a21 * b05 + a22 * b04 - a23 * b03) * invDet;
+    r[1][0] = (-a10 * b11 + a12 * b08 - a13 * b07) * invDet;
+    r[1][1] = ( a00 * b11 - a02 * b08 + a03 * b07) * invDet;
+    r[1][2] = (-a30 * b05 + a32 * b02 - a33 * b01) * invDet;
+    r[1][3] = ( a20 * b05 - a22 * b02 + a23 * b01) * invDet;
+    r[2][0] = ( a10 * b10 - a11 * b08 + a13 * b06) * invDet;
+    r[2][1] = (-a00 * b10 + a01 * b08 - a03 * b06) * invDet;
+    r[2][2] = ( a30 * b04 - a31 * b02 + a33 * b00) * invDet;
+    r[2][3] = (-a20 * b04 + a21 * b02 - a23 * b00) * invDet;
+    r[3][0] = (-a10 * b09 + a11 * b07 - a12 * b06) * invDet;
+    r[3][1] = ( a00 * b09 - a01 * b07 + a02 * b06) * invDet;
+    r[3][2] = (-a30 * b03 + a31 * b01 - a32 * b00) * invDet;
+    r[3][3] = ( a20 * b03 - a21 * b01 + a22 * b00) * invDet;
+    return r;
 }
 
-// Texture Sampling (Basic CPU Implementation)
-// Note: Metal uses texture2d<T> objects, so this function is only for the CPU implementation.
-SUMI_CTX inline vec4 texture(const Sampler2D& sampler, const vec2& uv) {
-    if (!sampler.data) return vec4(0.0f, 0.0f, 0.0f, 1.0f);
-
-    float fx = uv.x - floor(uv.x);
-    float fy = uv.y - floor(uv.y);
-    if(fx < 0) fx += 1.0f;
-    if(fy < 0) fy += 1.0f;
-
-    int tx = (int)(fx * sampler.w);
-    int ty = (int)(fy * sampler.h);
-
-    if(tx < 0) tx = 0;
-    if(tx >= sampler.w) tx = sampler.w - 1;
-
-    if(ty < 0) ty = 0;
-    if(ty >= sampler.h) ty = sampler.h - 1;
-
-    return sampler.data[ty * sampler.w + tx];
+SUMI_CTX inline mat4 inverseRigid(const mat4& m) {
+    mat4 r(1.0f);
+    r[0][0] = m[0][0]; r[0][1] = m[1][0]; r[0][2] = m[2][0];
+    r[1][0] = m[0][1]; r[1][1] = m[1][1]; r[1][2] = m[2][1];
+    r[2][0] = m[0][2]; r[2][1] = m[1][2]; r[2][2] = m[2][2];
+    float tx = m[3][0], ty = m[3][1], tz = m[3][2];
+    r[3][0] = -(m[0][0]*tx + m[0][1]*ty + m[0][2]*tz);
+    r[3][1] = -(m[1][0]*tx + m[1][1]*ty + m[1][2]*tz);
+    r[3][2] = -(m[2][0]*tx + m[2][1]*ty + m[2][2]*tz);
+    return r;
+}
+SUMI_CTX inline mat4 inverseAffine(const mat4& m) {
+    mat3 a(vec3(m[0][0], m[0][1], m[0][2]),
+           vec3(m[1][0], m[1][1], m[1][2]),
+           vec3(m[2][0], m[2][1], m[2][2]));
+    mat3 ia = inverse(a);
+    vec3 t(m[3][0], m[3][1], m[3][2]);
+    vec3 nt = -(ia * t);
+    mat4 r(1.0f);
+    r[0] = vec4(ia[0], 0.0f);
+    r[1] = vec4(ia[1], 0.0f);
+    r[2] = vec4(ia[2], 0.0f);
+    r[3] = vec4(nt, 1.0f);
+    return r;
 }
 
-// IO Operators (Host only)
-inline std::ostream& operator<<(std::ostream& os, const vec2& v) {
-    os << "(" << v.x << ", " << v.y << ")";
-    return os;
+// Projections (RH variants; LH/frustum/ortho variants are shared below)
+SUMI_CTX inline mat4 perspectiveRH_NO(float fovy, float aspect, float zNear, float zFar) {
+    float tanHalfFovy = tan(fovy / 2.0f);
+    mat4 r(0.0f);
+    r[0][0] = 1.0f / (aspect * tanHalfFovy);
+    r[1][1] = 1.0f / (tanHalfFovy);
+    r[2][2] = -(zFar + zNear) / (zFar - zNear);
+    r[2][3] = -1.0f;
+    r[3][2] = -(2.0f * zFar * zNear) / (zFar - zNear);
+    return r;
 }
-inline std::ostream& operator<<(std::ostream& os, const vec3& v) {
-    os << "(" << v.x << ", " << v.y << ", " << v.z << ")";
-    return os;
+SUMI_CTX inline mat4 perspectiveRH_ZO(float fovy, float aspect, float zNear, float zFar) {
+    float tanHalfFovy = tan(fovy / 2.0f);
+    mat4 r(0.0f);
+    r[0][0] = 1.0f / (aspect * tanHalfFovy);
+    r[1][1] = 1.0f / (tanHalfFovy);
+    r[2][2] = -zFar / (zFar - zNear);
+    r[2][3] = -1.0f;
+    r[3][2] = -(zFar * zNear) / (zFar - zNear);
+    return r;
 }
-inline std::ostream& operator<<(std::ostream& os, const vec4& v) {
-    os << "(" << v.x << ", " << v.y << ", " << v.z << ", " << v.w << ")";
-    return os;
+SUMI_CTX inline mat4 perspectiveReverseZ(float fovy, float aspect, float zNear, float zFar) {
+    float tanHalfFovy = tan(fovy / 2.0f);
+    mat4 r(0.0f);
+    r[0][0] = 1.0f / (aspect * tanHalfFovy);
+    r[1][1] = 1.0f / (tanHalfFovy);
+    r[2][2] = zNear / (zFar - zNear);
+    r[2][3] = -1.0f;
+    r[3][2] = (zFar * zNear) / (zFar - zNear);
+    return r;
+}
+SUMI_CTX inline mat4 perspectiveInfiniteReverseZ(float fovy, float aspect, float zNear) {
+    float tanHalfFovy = tan(fovy / 2.0f);
+    mat4 r(0.0f);
+    r[0][0] = 1.0f / (aspect * tanHalfFovy);
+    r[1][1] = 1.0f / (tanHalfFovy);
+    r[2][2] = 0.0f;
+    r[2][3] = -1.0f;
+    r[3][2] = zNear;
+    return r;
+}
+SUMI_CTX inline mat4 perspective(float fovy, float aspect, float zNear, float zFar) {
+    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
+}
+SUMI_CTX inline mat4 perspectiveRH(float fovy, float aspect, float zNear, float zFar) {
+    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
+}
+SUMI_CTX inline mat4 orthoRH_NO(float left, float right, float bottom, float top, float zNear, float zFar) {
+    mat4 r(1.0f);
+    r[0][0] = 2.0f / (right - left);
+    r[1][1] = 2.0f / (top - bottom);
+    r[2][2] = -2.0f / (zFar - zNear);
+    r[3][0] = -(right + left) / (right - left);
+    r[3][1] = -(top + bottom) / (top - bottom);
+    r[3][2] = -(zFar + zNear) / (zFar - zNear);
+    return r;
+}
+SUMI_CTX inline mat4 orthoRH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
+    mat4 r(1.0f);
+    r[0][0] = 2.0f / (right - left);
+    r[1][1] = 2.0f / (top - bottom);
+    r[2][2] = -1.0f / (zFar - zNear);
+    r[3][0] = -(right + left) / (right - left);
+    r[3][1] = -(top + bottom) / (top - bottom);
+    r[3][2] = -zNear / (zFar - zNear);
+    return r;
+}
+SUMI_CTX inline mat4 ortho(float left, float right, float bottom, float top, float zNear, float zFar) {
+    return orthoRH_NO(left, right, bottom, top, zNear, zFar);
+}
+SUMI_CTX inline mat4 lookAt(const vec3& eye, const vec3& center, const vec3& up) {
+    vec3 f(normalize(center - eye));
+    vec3 s(normalize(cross(f, up)));
+    vec3 u(cross(s, f));
+    mat4 r(1.0f);
+    r[0][0] = s.x; r[1][0] = s.y; r[2][0] = s.z;
+    r[0][1] = u.x; r[1][1] = u.y; r[2][1] = u.z;
+    r[0][2] =-f.x; r[1][2] =-f.y; r[2][2] =-f.z;
+    r[3][0] =-dot(s, eye);
+    r[3][1] =-dot(u, eye);
+    r[3][2] = dot(f, eye);
+    return r;
+}
+SUMI_CTX inline mat4 lookAtRH(const vec3& eye, const vec3& center, const vec3& up) {
+    return lookAt(eye, center, up);
+}
+SUMI_CTX inline mat4 lookAtLH(const vec3& eye, const vec3& center, const vec3& up) {
+    vec3 f(normalize(center - eye));
+    vec3 s(normalize(cross(up, f)));
+    vec3 u(cross(f, s));
+    mat4 r(1.0f);
+    r[0][0] = s.x; r[1][0] = s.y; r[2][0] = s.z;
+    r[0][1] = u.x; r[1][1] = u.y; r[2][1] = u.z;
+    r[0][2] = f.x; r[1][2] = f.y; r[2][2] = f.z;
+    r[3][0] = -dot(s, eye);
+    r[3][1] = -dot(u, eye);
+    r[3][2] = -dot(f, eye);
+    return r;
 }
 
-#endif // !SUMI_USE_NATIVE_TYPES
-
-// =================================================================================================
-// Metal parity helpers (GLSL-style names that metal_stdlib does not provide)
-// =================================================================================================
-
-#if SUMI_USE_NATIVE_TYPES
-
-SUMI_CTX inline float radians(float d) { return d * (SUMI_PI / 180.0f); }
-SUMI_CTX inline float degrees(float r) { return r * (180.0f / SUMI_PI); }
-SUMI_CTX inline float inversesqrt(float x) { return metal::rsqrt(x); }
-SUMI_CTX inline vec2 inversesqrt(const vec2& v) { return metal::rsqrt(v); }
-SUMI_CTX inline vec3 inversesqrt(const vec3& v) { return metal::rsqrt(v); }
-SUMI_CTX inline vec4 inversesqrt(const vec4& v) { return metal::rsqrt(v); }
-
-SUMI_CTX inline float mod(float x, float y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec2 mod(const vec2& x, const vec2& y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec3 mod(const vec3& x, const vec3& y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec4 mod(const vec4& x, const vec4& y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec2 mod(const vec2& x, float y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec3 mod(const vec3& x, float y) { return x - y * floor(x / y); }
-SUMI_CTX inline vec4 mod(const vec4& x, float y) { return x - y * floor(x / y); }
-
-SUMI_CTX inline float atan(float y, float x) { return metal::atan2(y, x); }
-SUMI_CTX inline vec2 atan(const vec2& y, const vec2& x) { return metal::atan2(y, x); }
-SUMI_CTX inline vec3 atan(const vec3& y, const vec3& x) { return metal::atan2(y, x); }
-SUMI_CTX inline vec4 atan(const vec4& y, const vec4& x) { return metal::atan2(y, x); }
+// Quaternion operations (formulas equivalent to the C core)
+SUMI_CTX inline float dot(const quat& a, const quat& b) { return a.w*b.w + a.x*b.x + a.y*b.y + a.z*b.z; }
+SUMI_CTX inline float length(const quat& q) { return sqrt(dot(q, q)); }
+SUMI_CTX inline quat normalize(const quat& q) {
+    float l = length(q);
+    return l > SUMI_EPSILON ? q / l : quat();
+}
+SUMI_CTX inline quat conjugate(const quat& q) { return quat(q.w, -q.x, -q.y, -q.z); }
+SUMI_CTX inline quat inverse(const quat& q) {
+    float d = dot(q, q);
+    return d > SUMI_EPSILON ? conjugate(q) / d : quat();
+}
+SUMI_CTX inline quat angleAxis(float angle, const vec3& axis) {
+    vec3 n = normalize(axis);
+    float halfAngle = angle * 0.5f;
+    float s = sin(halfAngle);
+    return quat(cos(halfAngle), n.x * s, n.y * s, n.z * s);
+}
+SUMI_CTX inline mat3 mat3_cast(const quat& q) {
+    quat n = normalize(q);
+    float xx = n.x * n.x, yy = n.y * n.y, zz = n.z * n.z;
+    float xy = n.x * n.y, xz = n.x * n.z, yz = n.y * n.z;
+    float wx = n.w * n.x, wy = n.w * n.y, wz = n.w * n.z;
+    return mat3(
+        1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz),        2.0f * (xz - wy),
+        2.0f * (xy - wz),        1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx),
+        2.0f * (xz + wy),        2.0f * (yz - wx),        1.0f - 2.0f * (xx + yy)
+    );
+}
+SUMI_CTX inline mat4 mat4_cast(const quat& q) {
+    mat3 r = mat3_cast(q);
+    return mat4(
+        vec4(r[0], 0.0f),
+        vec4(r[1], 0.0f),
+        vec4(r[2], 0.0f),
+        vec4(0.0f, 0.0f, 0.0f, 1.0f)
+    );
+}
+SUMI_CTX inline vec3 operator*(const quat& q, const vec3& v) {
+    vec3 qv(q.x, q.y, q.z);
+    vec3 t = 2.0f * cross(qv, v);
+    return v + q.w * t + cross(qv, t);
+}
+SUMI_CTX inline quat slerp(const quat& x, const quat& y, float a) {
+    quat z = y;
+    float cosTheta = dot(x, y);
+    if (cosTheta < 0.0f) { z = -y; cosTheta = -cosTheta; }
+    if (cosTheta > 1.0f - SUMI_EPSILON) {
+        return normalize(x * (1.0f - a) + z * a);
+    }
+    float theta = acos(clamp(cosTheta, -1.0f, 1.0f));
+    float sinTheta = sin(theta);
+    float w0 = sin((1.0f - a) * theta) / sinTheta;
+    float w1 = sin(a * theta) / sinTheta;
+    return normalize(x * w0 + z * w1);
+}
 
 #endif // SUMI_USE_NATIVE_TYPES
 
 // =================================================================================================
-// Shared Utilities (all backends)
+// Shared across backends: utilities, transforms, and the v2 API surface
 // =================================================================================================
 
 namespace detail {
@@ -861,7 +1097,6 @@ SUMI_CTX inline uint32_t floatBits(float f) {
     return u;
 #endif
 }
-
 SUMI_CTX inline float uintBitsToFloat(uint32_t u) {
 #if defined(__METAL_VERSION__)
     return as_type<float>(u);
@@ -876,8 +1111,6 @@ SUMI_CTX inline float uintBitsToFloat(uint32_t u) {
 
 } // namespace detail
 
-// Relational functions (component-wise, GLSL-style). metal_stdlib has no
-// equal/lessThan family, so these are shared by all backends.
 SUMI_CTX inline bvec2 not_(const bvec2& v) { return bvec2(!v.x, !v.y); }
 SUMI_CTX inline bvec3 not_(const bvec3& v) { return bvec3(!v.x, !v.y, !v.z); }
 SUMI_CTX inline bvec4 not_(const bvec4& v) { return bvec4(!v.x, !v.y, !v.z, !v.w); }
@@ -900,45 +1133,25 @@ SUMI_CTX inline bvec2 greaterThanEqual(const vec2& a, const vec2& b) { return bv
 SUMI_CTX inline bvec3 greaterThanEqual(const vec3& a, const vec3& b) { return bvec3(a.x >= b.x, a.y >= b.y, a.z >= b.z); }
 SUMI_CTX inline bvec4 greaterThanEqual(const vec4& a, const vec4& b) { return bvec4(a.x >= b.x, a.y >= b.y, a.z >= b.z, a.w >= b.w); }
 
-// Boolean-mask mix (MSL uses select() for this; the ternary form works everywhere)
 SUMI_CTX inline vec2 mix(const vec2& x, const vec2& y, const bvec2& a) { return vec2(a.x ? y.x : x.x, a.y ? y.y : x.y); }
 SUMI_CTX inline vec3 mix(const vec3& x, const vec3& y, const bvec3& a) { return vec3(a.x ? y.x : x.x, a.y ? y.y : x.y, a.z ? y.z : x.z); }
 SUMI_CTX inline vec4 mix(const vec4& x, const vec4& y, const bvec4& a) { return vec4(a.x ? y.x : x.x, a.y ? y.y : x.y, a.z ? y.z : x.z, a.w ? y.w : x.w); }
 
-SUMI_CTX inline mat2 matrixCompMult(const mat2& a, const mat2& b) {
-    return mat2(a[0] * b[0], a[1] * b[1]);
-}
+SUMI_CTX inline mat2 matrixCompMult(const mat2& a, const mat2& b) { return mat2(a[0] * b[0], a[1] * b[1]); }
+SUMI_CTX inline mat3 matrixCompMult(const mat3& a, const mat3& b) { return mat3(a[0] * b[0], a[1] * b[1], a[2] * b[2]); }
+SUMI_CTX inline mat4 matrixCompMult(const mat4& a, const mat4& b) { return mat4(a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]); }
 
-SUMI_CTX inline mat3 matrixCompMult(const mat3& a, const mat3& b) {
-    return mat3(a[0] * b[0], a[1] * b[1], a[2] * b[2]);
-}
+SUMI_CTX inline mat2 outerProduct(const vec2& c, const vec2& r) { return mat2(c * r.x, c * r.y); }
+SUMI_CTX inline mat3 outerProduct(const vec3& c, const vec3& r) { return mat3(c * r.x, c * r.y, c * r.z); }
+SUMI_CTX inline mat4 outerProduct(const vec4& c, const vec4& r) { return mat4(c * r.x, c * r.y, c * r.z, c * r.w); }
 
-SUMI_CTX inline mat4 matrixCompMult(const mat4& a, const mat4& b) {
-    return mat4(a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]);
-}
-
-SUMI_CTX inline mat2 outerProduct(const vec2& c, const vec2& r) {
-    return mat2(c * r.x, c * r.y);
-}
-
-SUMI_CTX inline mat3 outerProduct(const vec3& c, const vec3& r) {
-    return mat3(c * r.x, c * r.y, c * r.z);
-}
-
-SUMI_CTX inline mat4 outerProduct(const vec4& c, const vec4& r) {
-    return mat4(c * r.x, c * r.y, c * r.z, c * r.w);
-}
-
-// Matrix Transforms
+// Matrix transforms
 SUMI_CTX inline mat4 translate(const mat4& m, const vec3& v) {
     mat4 r = m;
     r[3] = m[0]*v.x + m[1]*v.y + m[2]*v.z + m[3];
     return r;
 }
-
-SUMI_CTX inline mat4 translate(const vec3& v) {
-    return translate(mat4(1.0f), v);
-}
+SUMI_CTX inline mat4 translate(const vec3& v) { return translate(mat4(1.0f), v); }
 
 SUMI_CTX inline mat4 scale(const mat4& m, const vec3& v) {
     mat4 r;
@@ -948,10 +1161,7 @@ SUMI_CTX inline mat4 scale(const mat4& m, const vec3& v) {
     r[3] = m[3];
     return r;
 }
-
-SUMI_CTX inline mat4 scale(const vec3& v) {
-    return scale(mat4(1.0f), v);
-}
+SUMI_CTX inline mat4 scale(const vec3& v) { return scale(mat4(1.0f), v); }
 
 SUMI_CTX inline mat4 rotate(const mat4& m, float angle, const vec3& axis) {
     float c = cos(angle);
@@ -959,38 +1169,44 @@ SUMI_CTX inline mat4 rotate(const mat4& m, float angle, const vec3& axis) {
     vec3 a = normalize(axis);
     vec3 temp = a * (1.0f - c);
 
-    // Explicit identity: MSL's default matrix constructor is NOT identity
-    // (its unassigned elements are indeterminate), so R must start at 1.0f.
-    mat4 R(1.0f);
+    mat4 R(1.0f); // explicit identity (MSL default ctor is NOT identity)
     R[0][0] = c + temp.x * a.x;
     R[0][1] = temp.x * a.y + s * a.z;
     R[0][2] = temp.x * a.z - s * a.y;
-
     R[1][0] = temp.y * a.x - s * a.z;
     R[1][1] = c + temp.y * a.y;
     R[1][2] = temp.y * a.z + s * a.x;
-
     R[2][0] = temp.z * a.x + s * a.y;
     R[2][1] = temp.z * a.y - s * a.x;
     R[2][2] = c + temp.z * a.z;
-
-    // Last row/col remains identity for rotation matrix R
-    // R[3][3] is 1.0 from constructor
     return m * R;
 }
+SUMI_CTX inline mat4 rotate(float angle, const vec3& axis) { return rotate(mat4(1.0f), angle, axis); }
 
-SUMI_CTX inline mat4 rotate(float angle, const vec3& axis) {
-    return rotate(mat4(1.0f), angle, axis);
+// Quaternion helpers shared by both backends
+SUMI_CTX inline float angle(const quat& q) {
+    quat n = normalize(q);
+    return 2.0f * acos(clamp(n.w, -1.0f, 1.0f));
 }
+SUMI_CTX inline vec3 axis(const quat& q) {
+    quat n = normalize(q);
+    float s2 = 1.0f - n.w * n.w;
+    if (s2 <= SUMI_EPSILON) return vec3(0.0f, 0.0f, 1.0f);
+    float invS = inversesqrt(s2);
+    return vec3(n.x * invS, n.y * invS, n.z * invS);
+}
+SUMI_CTX inline mat4 toMat4(const quat& q) { return mat4_cast(q); }
+SUMI_CTX inline vec3 rotate(const quat& q, const vec3& v) { return q * v; }
+SUMI_CTX inline quat mix(const quat& x, const quat& y, float a) {
+    return normalize(x * (1.0f - a) + y * a);
+}
+SUMI_CTX inline quat quatFromXYZW(float x, float y, float z, float w) { return quat(w, x, y, z); }
+SUMI_CTX inline quat quatFromXYZW(const vec4& v) { return quat(v.w, v.x, v.y, v.z); }
+SUMI_CTX inline vec4 quatToXYZW(const quat& q) { return vec4(q.x, q.y, q.z, q.w); }
 
 // =================================================================================================
-// Projection Matrices & Clip Space
+// Clip space: remaining conventions + v2 snake_case API
 // =================================================================================================
-// Naming follows GLM: RH/LH = right/left handed view space, NO = [-1,1] NDC
-// depth (OpenGL), ZO = [0,1] NDC depth (Vulkan/Metal/D3D). Reverse-Z maps the
-// near plane to 1 and the far plane to 0 for better depth precision; the
-// infinite variants place the far plane at infinity (zFar is ignored).
-// The unsuffixed names keep the original OpenGL-style RH behavior.
 
 enum class ClipDepth {
     NegativeOneToOne,   // near -> -1, far -> +1  (OpenGL default)
@@ -998,28 +1214,6 @@ enum class ClipDepth {
     ReverseZ,           // near ->  1, far ->  0  ([0,1] reversed)
     InfiniteReverseZ    // near ->  1, far ->  0  (far plane at infinity)
 };
-
-SUMI_CTX inline mat4 perspectiveRH_NO(float fovy, float aspect, float zNear, float zFar) {
-    float tanHalfFovy = tan(fovy / 2.0f);
-    mat4 r(0.0f);
-    r[0][0] = 1.0f / (aspect * tanHalfFovy);
-    r[1][1] = 1.0f / (tanHalfFovy);
-    r[2][2] = -(zFar + zNear) / (zFar - zNear);
-    r[2][3] = -1.0f;
-    r[3][2] = -(2.0f * zFar * zNear) / (zFar - zNear);
-    return r;
-}
-
-SUMI_CTX inline mat4 perspectiveRH_ZO(float fovy, float aspect, float zNear, float zFar) {
-    float tanHalfFovy = tan(fovy / 2.0f);
-    mat4 r(0.0f);
-    r[0][0] = 1.0f / (aspect * tanHalfFovy);
-    r[1][1] = 1.0f / (tanHalfFovy);
-    r[2][2] = -zFar / (zFar - zNear);
-    r[2][3] = -1.0f;
-    r[3][2] = -(zFar * zNear) / (zFar - zNear);
-    return r;
-}
 
 SUMI_CTX inline mat4 perspectiveLH_NO(float fovy, float aspect, float zNear, float zFar) {
     float tanHalfFovy = tan(fovy / 2.0f);
@@ -1031,7 +1225,6 @@ SUMI_CTX inline mat4 perspectiveLH_NO(float fovy, float aspect, float zNear, flo
     r[3][2] = -(2.0f * zFar * zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 perspectiveLH_ZO(float fovy, float aspect, float zNear, float zFar) {
     float tanHalfFovy = tan(fovy / 2.0f);
     mat4 r(0.0f);
@@ -1042,33 +1235,6 @@ SUMI_CTX inline mat4 perspectiveLH_ZO(float fovy, float aspect, float zNear, flo
     r[3][2] = -(zFar * zNear) / (zFar - zNear);
     return r;
 }
-
-// Right-handed [0,1] reverse-Z: near -> 1, far -> 0.
-SUMI_CTX inline mat4 perspectiveReverseZ(float fovy, float aspect, float zNear, float zFar) {
-    float tanHalfFovy = tan(fovy / 2.0f);
-    mat4 r(0.0f);
-    r[0][0] = 1.0f / (aspect * tanHalfFovy);
-    r[1][1] = 1.0f / (tanHalfFovy);
-    r[2][2] = zNear / (zFar - zNear);
-    r[2][3] = -1.0f;
-    r[3][2] = (zFar * zNear) / (zFar - zNear);
-    return r;
-}
-
-// Right-handed [0,1] reverse-Z with the far plane at infinity.
-// As zFar -> inf: A -> 0, B -> zNear, so only the near plane is needed.
-SUMI_CTX inline mat4 perspectiveInfiniteReverseZ(float fovy, float aspect, float zNear) {
-    float tanHalfFovy = tan(fovy / 2.0f);
-    mat4 r(0.0f);
-    r[0][0] = 1.0f / (aspect * tanHalfFovy);
-    r[1][1] = 1.0f / (tanHalfFovy);
-    r[2][2] = 0.0f;
-    r[2][3] = -1.0f;
-    r[3][2] = zNear;
-    return r;
-}
-
-// Right-handed [-1,1] with the far plane at infinity.
 SUMI_CTX inline mat4 perspectiveInfinite(float fovy, float aspect, float zNear) {
     float tanHalfFovy = tan(fovy / 2.0f);
     mat4 r(0.0f);
@@ -1079,16 +1245,6 @@ SUMI_CTX inline mat4 perspectiveInfinite(float fovy, float aspect, float zNear) 
     r[3][2] = -2.0f * zNear;
     return r;
 }
-
-SUMI_CTX inline mat4 perspective(float fovy, float aspect, float zNear, float zFar) {
-    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
-}
-
-SUMI_CTX inline mat4 perspectiveRH(float fovy, float aspect, float zNear, float zFar) {
-    return perspectiveRH_NO(fovy, aspect, zNear, zFar);
-}
-
-// Runtime-selectable depth convention (zFar is ignored for InfiniteReverseZ).
 SUMI_CTX inline mat4 perspective(float fovy, float aspect, float zNear, float zFar, ClipDepth depth) {
     switch (depth) {
         case ClipDepth::ZeroToOne:        return perspectiveRH_ZO(fovy, aspect, zNear, zFar);
@@ -1109,7 +1265,6 @@ SUMI_CTX inline mat4 frustumRH_NO(float left, float right, float bottom, float t
     r[3][2] = -(2.0f * zFar * zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 frustumRH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
     mat4 r(0.0f);
     r[0][0] = (2.0f * zNear) / (right - left);
@@ -1121,7 +1276,6 @@ SUMI_CTX inline mat4 frustumRH_ZO(float left, float right, float bottom, float t
     r[3][2] = -(zFar * zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 frustumLH_NO(float left, float right, float bottom, float top, float zNear, float zFar) {
     mat4 r(0.0f);
     r[0][0] = (2.0f * zNear) / (right - left);
@@ -1133,7 +1287,6 @@ SUMI_CTX inline mat4 frustumLH_NO(float left, float right, float bottom, float t
     r[3][2] = -(2.0f * zFar * zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 frustumLH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
     mat4 r(0.0f);
     r[0][0] = (2.0f * zNear) / (right - left);
@@ -1145,31 +1298,8 @@ SUMI_CTX inline mat4 frustumLH_ZO(float left, float right, float bottom, float t
     r[3][2] = -(zFar * zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 frustum(float left, float right, float bottom, float top, float zNear, float zFar) {
     return frustumRH_NO(left, right, bottom, top, zNear, zFar);
-}
-
-SUMI_CTX inline mat4 orthoRH_NO(float left, float right, float bottom, float top, float zNear, float zFar) {
-    mat4 r(1.0f);
-    r[0][0] = 2.0f / (right - left);
-    r[1][1] = 2.0f / (top - bottom);
-    r[2][2] = -2.0f / (zFar - zNear);
-    r[3][0] = -(right + left) / (right - left);
-    r[3][1] = -(top + bottom) / (top - bottom);
-    r[3][2] = -(zFar + zNear) / (zFar - zNear);
-    return r;
-}
-
-SUMI_CTX inline mat4 orthoRH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
-    mat4 r(1.0f);
-    r[0][0] = 2.0f / (right - left);
-    r[1][1] = 2.0f / (top - bottom);
-    r[2][2] = -1.0f / (zFar - zNear);
-    r[3][0] = -(right + left) / (right - left);
-    r[3][1] = -(top + bottom) / (top - bottom);
-    r[3][2] = -zNear / (zFar - zNear);
-    return r;
 }
 
 SUMI_CTX inline mat4 orthoLH_NO(float left, float right, float bottom, float top, float zNear, float zFar) {
@@ -1182,7 +1312,6 @@ SUMI_CTX inline mat4 orthoLH_NO(float left, float right, float bottom, float top
     r[3][2] = -(zFar + zNear) / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 orthoLH_ZO(float left, float right, float bottom, float top, float zNear, float zFar) {
     mat4 r(1.0f);
     r[0][0] = 2.0f / (right - left);
@@ -1193,7 +1322,6 @@ SUMI_CTX inline mat4 orthoLH_ZO(float left, float right, float bottom, float top
     r[3][2] = -zNear / (zFar - zNear);
     return r;
 }
-
 SUMI_CTX inline mat4 ortho(float left, float right, float bottom, float top) {
     mat4 r(1.0f);
     r[0][0] = 2.0f / (right - left);
@@ -1203,286 +1331,163 @@ SUMI_CTX inline mat4 ortho(float left, float right, float bottom, float top) {
     return r;
 }
 
-SUMI_CTX inline mat4 ortho(float left, float right, float bottom, float top, float zNear, float zFar) {
-    return orthoRH_NO(left, right, bottom, top, zNear, zFar);
-}
-
-SUMI_CTX inline mat4 lookAt(const vec3& eye, const vec3& center, const vec3& up) {
-    vec3 f(normalize(center - eye));
-    vec3 s(normalize(cross(f, up)));
-    vec3 u(cross(s, f));
-
-    mat4 r(1.0f);
-    r[0][0] = s.x; r[1][0] = s.y; r[2][0] = s.z;
-    r[0][1] = u.x; r[1][1] = u.y; r[2][1] = u.z;
-    r[0][2] =-f.x; r[1][2] =-f.y; r[2][2] =-f.z;
-    r[3][0] =-dot(s, eye);
-    r[3][1] =-dot(u, eye);
-    r[3][2] = dot(f, eye);
-    return r;
-}
-
-SUMI_CTX inline mat4 lookAtRH(const vec3& eye, const vec3& center, const vec3& up) {
-    return lookAt(eye, center, up);
-}
-
-SUMI_CTX inline mat4 lookAtLH(const vec3& eye, const vec3& center, const vec3& up) {
-    vec3 f(normalize(center - eye));
-    vec3 s(normalize(cross(up, f)));
-    vec3 u(cross(f, s));
-
-    mat4 r(1.0f);
-    r[0][0] = s.x; r[1][0] = s.y; r[2][0] = s.z;
-    r[0][1] = u.x; r[1][1] = u.y; r[2][1] = u.z;
-    r[0][2] = f.x; r[1][2] = f.y; r[2][2] = f.z;
-    r[3][0] = -dot(s, eye);
-    r[3][1] = -dot(u, eye);
-    r[3][2] = -dot(f, eye);
-    return r;
-}
+// v2 snake_case names (C-core aligned)
+SUMI_CTX inline mat4 perspective_no(float fovy, float aspect, float zNear, float zFar) { return perspectiveRH_NO(fovy, aspect, zNear, zFar); }
+SUMI_CTX inline mat4 perspective_zo(float fovy, float aspect, float zNear, float zFar) { return perspectiveRH_ZO(fovy, aspect, zNear, zFar); }
+SUMI_CTX inline mat4 perspective_rev_z(float fovy, float aspect, float zNear, float zFar) { return perspectiveReverseZ(fovy, aspect, zNear, zFar); }
+SUMI_CTX inline mat4 perspective_rev_z_inf(float fovy, float aspect, float zNear) { return perspectiveInfiniteReverseZ(fovy, aspect, zNear); }
+SUMI_CTX inline mat4 ortho_no(float l, float r, float b, float t, float n, float f) { return orthoRH_NO(l, r, b, t, n, f); }
+SUMI_CTX inline mat4 ortho_zo(float l, float r, float b, float t, float n, float f) { return orthoRH_ZO(l, r, b, t, n, f); }
+SUMI_CTX inline mat4 inverse_rigid(const mat4& m) { return inverseRigid(m); }
+SUMI_CTX inline mat4 inverse_affine(const mat4& m) { return inverseAffine(m); }
 
 // =================================================================================================
-// Matrix Inverses (shared: metal_stdlib has no inverse())
+// v2: TRS, ONB, quaternion construction/decomposition, dual quaternions
 // =================================================================================================
 
-SUMI_CTX inline mat2 inverse(const mat2& m) {
-    float det = determinant(m);
-    if (abs(det) <= SUMI_EPSILON) return mat2(0.0f);
-    float invDet = 1.0f / det;
-    return mat2(
-         m[1][1] * invDet, -m[0][1] * invDet,
-        -m[1][0] * invDet,  m[0][0] * invDet
-    );
+SUMI_CTX inline mat4 from_trs(const vec3& t, const quat& r, const vec3& s) {
+    mat3 rot = mat3_cast(r);
+    mat4 m;
+    m[0] = vec4(rot[0] * s.x, 0.0f);
+    m[1] = vec4(rot[1] * s.y, 0.0f);
+    m[2] = vec4(rot[2] * s.z, 0.0f);
+    m[3] = vec4(t, 1.0f);
+    return m;
+}
+SUMI_CTX inline quat quat_from_mat3(const mat3& m); // defined below (Shepperd)
+
+/* Assumes no shear; mirrored transforms flip the X scale. Returns false for
+ * degenerate (zero-scale) columns. */
+SUMI_CTX inline bool decompose_trs(const mat4& m, vec3* t, quat* r, vec3* s) {
+    *t = vec3(m[3].x, m[3].y, m[3].z);
+    vec3 c0(m[0].x, m[0].y, m[0].z);
+    vec3 c1(m[1].x, m[1].y, m[1].z);
+    vec3 c2(m[2].x, m[2].y, m[2].z);
+    float sx = length(c0), sy = length(c1), sz = length(c2);
+    if (sx <= SUMI_EPSILON || sy <= SUMI_EPSILON || sz <= SUMI_EPSILON) return false;
+    if (determinant(mat3(c0, c1, c2)) < 0.0f) sx = -sx;
+    *s = vec3(sx, sy, sz);
+    mat3 rot(c0 * (1.0f / sx), c1 * (1.0f / sy), c2 * (1.0f / sz));
+    *r = quat_from_mat3(rot);
+    return true;
 }
 
-SUMI_CTX inline mat3 inverse(const mat3& m) {
-    float det = determinant(m);
-    if (abs(det) <= SUMI_EPSILON) return mat3(0.0f);
-    float invDet = 1.0f / det;
-    mat3 r(0.0f);
-    r[0][0] =  (m[1][1] * m[2][2] - m[2][1] * m[1][2]) * invDet;
-    r[0][1] = -(m[0][1] * m[2][2] - m[2][1] * m[0][2]) * invDet;
-    r[0][2] =  (m[0][1] * m[1][2] - m[1][1] * m[0][2]) * invDet;
-    r[1][0] = -(m[1][0] * m[2][2] - m[2][0] * m[1][2]) * invDet;
-    r[1][1] =  (m[0][0] * m[2][2] - m[2][0] * m[0][2]) * invDet;
-    r[1][2] = -(m[0][0] * m[1][2] - m[1][0] * m[0][2]) * invDet;
-    r[2][0] =  (m[1][0] * m[2][1] - m[2][0] * m[1][1]) * invDet;
-    r[2][1] = -(m[0][0] * m[2][1] - m[2][0] * m[0][1]) * invDet;
-    r[2][2] =  (m[0][0] * m[1][1] - m[1][0] * m[0][1]) * invDet;
-    return r;
+/* Duff et al. 2017 branchless orthonormal basis; n must be unit length. */
+SUMI_CTX inline void onb_duff(const vec3& n, vec3* t, vec3* b) {
+    float sg = (n.z < 0.0f) ? -1.0f : 1.0f;
+    float a = -1.0f / (sg + n.z);
+    float bb = n.x * n.y * a;
+    *t = vec3(1.0f + sg * n.x * n.x * a, sg * bb, -sg * n.x);
+    *b = vec3(bb, sg + n.y * n.y * a, -n.y);
 }
 
-// Branchless adjugate/cofactor inverse (no pivoting, no loops).
-// Singular matrices return the zero matrix, matching the previous convention.
-SUMI_CTX inline mat4 inverse(const mat4& m) {
-    float a00 = m[0][0], a01 = m[0][1], a02 = m[0][2], a03 = m[0][3];
-    float a10 = m[1][0], a11 = m[1][1], a12 = m[1][2], a13 = m[1][3];
-    float a20 = m[2][0], a21 = m[2][1], a22 = m[2][2], a23 = m[2][3];
-    float a30 = m[3][0], a31 = m[3][1], a32 = m[3][2], a33 = m[3][3];
-
-    float b00 = a00 * a11 - a01 * a10;
-    float b01 = a00 * a12 - a02 * a10;
-    float b02 = a00 * a13 - a03 * a10;
-    float b03 = a01 * a12 - a02 * a11;
-    float b04 = a01 * a13 - a03 * a11;
-    float b05 = a02 * a13 - a03 * a12;
-    float b06 = a20 * a31 - a21 * a30;
-    float b07 = a20 * a32 - a22 * a30;
-    float b08 = a20 * a33 - a23 * a30;
-    float b09 = a21 * a32 - a22 * a31;
-    float b10 = a21 * a33 - a23 * a31;
-    float b11 = a22 * a33 - a23 * a32;
-
-    float det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
-    // Scale-aware singularity test: |det| is bounded by the product of the
-    // per-column max-abs, so the epsilon tracks matrix scale instead of
-    // flagging uniformly small (but invertible) matrices as singular.
-    float m0 = max(max(abs(a00), abs(a01)), max(abs(a02), abs(a03)));
-    float m1 = max(max(abs(a10), abs(a11)), max(abs(a12), abs(a13)));
-    float m2 = max(max(abs(a20), abs(a21)), max(abs(a22), abs(a23)));
-    float m3 = max(max(abs(a30), abs(a31)), max(abs(a32), abs(a33)));
-    if (abs(det) <= SUMI_EPSILON * (m0 * m1 * m2 * m3)) return mat4(0.0f);
-    float invDet = 1.0f / det;
-
-    mat4 r;
-    r[0][0] = ( a11 * b11 - a12 * b10 + a13 * b09) * invDet;
-    r[0][1] = (-a01 * b11 + a02 * b10 - a03 * b09) * invDet;
-    r[0][2] = ( a31 * b05 - a32 * b04 + a33 * b03) * invDet;
-    r[0][3] = (-a21 * b05 + a22 * b04 - a23 * b03) * invDet;
-
-    r[1][0] = (-a10 * b11 + a12 * b08 - a13 * b07) * invDet;
-    r[1][1] = ( a00 * b11 - a02 * b08 + a03 * b07) * invDet;
-    r[1][2] = (-a30 * b05 + a32 * b02 - a33 * b01) * invDet;
-    r[1][3] = ( a20 * b05 - a22 * b02 + a23 * b01) * invDet;
-
-    r[2][0] = ( a10 * b10 - a11 * b08 + a13 * b06) * invDet;
-    r[2][1] = (-a00 * b10 + a01 * b08 - a03 * b06) * invDet;
-    r[2][2] = ( a30 * b04 - a31 * b02 + a33 * b00) * invDet;
-    r[2][3] = (-a20 * b04 + a21 * b02 - a23 * b00) * invDet;
-
-    r[3][0] = (-a10 * b09 + a11 * b07 - a12 * b06) * invDet;
-    r[3][1] = ( a00 * b09 - a01 * b07 + a02 * b06) * invDet;
-    r[3][2] = (-a30 * b03 + a31 * b01 - a32 * b00) * invDet;
-    r[3][3] = ( a20 * b03 - a21 * b01 + a22 * b00) * invDet;
-    return r;
+/* Shortest-arc rotation taking unit vector a to unit vector b. */
+SUMI_CTX inline quat quat_from_to(const vec3& a, const vec3& b) {
+    float d = dot(a, b);
+    if (d >= 1.0f - SUMI_EPSILON) return quat();
+    if (d <= -1.0f + SUMI_EPSILON) {
+        vec3 h = (abs(a.x) < 0.57735026919f) ? vec3(1.0f, 0.0f, 0.0f)
+               : ((abs(a.y) < 0.57735026919f) ? vec3(0.0f, 1.0f, 0.0f)
+                                              : vec3(0.0f, 0.0f, 1.0f));
+        vec3 ax = normalize(cross(a, h));
+        return quat(0.0f, ax);
+    }
+    vec3 c = cross(a, b);
+    float s = sqrt((1.0f + d) * 2.0f);
+    float inv = 1.0f / s;
+    return normalize(quat(s * 0.5f, c * inv));
 }
-
-// =================================================================================================
-// Fast Transform Inverses
-// =================================================================================================
-
-// Inverse of a rigid transform: orthonormal 3x3 rotation + translation, bottom
-// row [0 0 0 1]. The caller guarantees the precondition (e.g. a camera view
-// matrix); no validation is performed. inv = [R^T | -R^T t].
-SUMI_CTX inline mat4 inverseRigid(const mat4& m) {
-    mat4 r(1.0f);
-    r[0][0] = m[0][0]; r[0][1] = m[1][0]; r[0][2] = m[2][0];
-    r[1][0] = m[0][1]; r[1][1] = m[1][1]; r[1][2] = m[2][1];
-    r[2][0] = m[0][2]; r[2][1] = m[1][2]; r[2][2] = m[2][2];
-    float tx = m[3][0], ty = m[3][1], tz = m[3][2];
-    r[3][0] = -(m[0][0]*tx + m[0][1]*ty + m[0][2]*tz);
-    r[3][1] = -(m[1][0]*tx + m[1][1]*ty + m[1][2]*tz);
-    r[3][2] = -(m[2][0]*tx + m[2][1]*ty + m[2][2]*tz);
-    return r;
+/* Rotation matrix -> quaternion (Shepperd's method). */
+SUMI_CTX inline quat quat_from_mat3(const mat3& m) {
+    float m00 = m[0][0], m11 = m[1][1], m22 = m[2][2];
+    float trace = m00 + m11 + m22;
+    quat q;
+    if (trace > 0.0f) {
+        float s = sqrt(trace + 1.0f) * 2.0f;
+        q = quat(0.25f * s,
+                 (m[1][2] - m[2][1]) / s,
+                 (m[2][0] - m[0][2]) / s,
+                 (m[0][1] - m[1][0]) / s);
+    } else if (m00 > m11 && m00 > m22) {
+        float s = sqrt(1.0f + m00 - m11 - m22) * 2.0f;
+        q = quat((m[1][2] - m[2][1]) / s,
+                 0.25f * s,
+                 (m[1][0] + m[0][1]) / s,
+                 (m[2][0] + m[0][2]) / s);
+    } else if (m11 > m22) {
+        float s = sqrt(1.0f + m11 - m00 - m22) * 2.0f;
+        q = quat((m[2][0] - m[0][2]) / s,
+                 (m[1][0] + m[0][1]) / s,
+                 0.25f * s,
+                 (m[2][1] + m[1][2]) / s);
+    } else {
+        float s = sqrt(1.0f + m22 - m00 - m11) * 2.0f;
+        q = quat((m[0][1] - m[1][0]) / s,
+                 (m[2][0] + m[0][2]) / s,
+                 (m[2][1] + m[1][2]) / s,
+                 0.25f * s);
+    }
+    return normalize(q);
 }
-
-// Inverse of an affine transform: invertible (possibly non-uniformly scaled or
-// sheared) 3x3 block + translation, bottom row [0 0 0 1]. A singular 3x3 block
-// yields a zero rotation block, matching inverse(mat3) behavior.
-SUMI_CTX inline mat4 inverseAffine(const mat4& m) {
-    mat3 a(vec3(m[0][0], m[0][1], m[0][2]),
-           vec3(m[1][0], m[1][1], m[1][2]),
-           vec3(m[2][0], m[2][1], m[2][2]));
-    mat3 ia = inverse(a);
-    vec3 t(m[3][0], m[3][1], m[3][2]);
-    vec3 nt = -(ia * t);
-    mat4 r(1.0f);
-    r[0] = vec4(ia[0], 0.0f);
-    r[1] = vec4(ia[1], 0.0f);
-    r[2] = vec4(ia[2], 0.0f);
-    r[3] = vec4(nt, 1.0f);
-    return r;
+/* Rotation whose +Z axis points along forward (Unity LookRotation convention). */
+SUMI_CTX inline quat quat_look_rotation(const vec3& forward, const vec3& up) {
+    vec3 z = normalize(forward);
+    vec3 x = cross(up, z);
+    if (length(x) <= SUMI_EPSILON) {
+        vec3 alt = (abs(z.y) < 0.999f) ? vec3(0.0f, 1.0f, 0.0f) : vec3(1.0f, 0.0f, 0.0f);
+        x = cross(alt, z);
+    }
+    x = normalize(x);
+    vec3 y = cross(z, x);
+    return quat_from_mat3(mat3(x, y, z));
 }
-
-// =================================================================================================
-// Quaternion Operations (shared by all backends)
-// =================================================================================================
-
-SUMI_CTX inline float dot(const quat& a, const quat& b) {
-    return a.w*b.w + a.x*b.x + a.y*b.y + a.z*b.z;
-}
-
-SUMI_CTX inline float length(const quat& q) {
-    return sqrt(dot(q, q));
-}
-
-SUMI_CTX inline quat normalize(const quat& q) {
-    float l = length(q);
-    return l > SUMI_EPSILON ? q / l : quat();
-}
-
-SUMI_CTX inline quat conjugate(const quat& q) {
-    return quat(q.w, -q.x, -q.y, -q.z);
-}
-
-SUMI_CTX inline quat inverse(const quat& q) {
-    float d = dot(q, q);
-    return d > SUMI_EPSILON ? conjugate(q) / d : quat();
-}
-
-SUMI_CTX inline quat angleAxis(float angle, const vec3& axis) {
-    vec3 n = normalize(axis);
-    float halfAngle = angle * 0.5f;
-    float s = sin(halfAngle);
-    return quat(cos(halfAngle), n.x * s, n.y * s, n.z * s);
-}
-
-SUMI_CTX inline float angle(const quat& q) {
-    quat n = normalize(q);
-    return 2.0f * acos(clamp(n.w, -1.0f, 1.0f));
-}
-
-SUMI_CTX inline vec3 axis(const quat& q) {
-    quat n = normalize(q);
-    float s2 = 1.0f - n.w * n.w;
-    if (s2 <= SUMI_EPSILON) return vec3(0.0f, 0.0f, 1.0f);
-    float invS = inversesqrt(s2);
-    return vec3(n.x * invS, n.y * invS, n.z * invS);
-}
-
-SUMI_CTX inline mat3 mat3_cast(const quat& q) {
-    quat n = normalize(q);
-    float xx = n.x * n.x;
-    float yy = n.y * n.y;
-    float zz = n.z * n.z;
-    float xy = n.x * n.y;
-    float xz = n.x * n.z;
-    float yz = n.y * n.z;
-    float wx = n.w * n.x;
-    float wy = n.w * n.y;
-    float wz = n.w * n.z;
-
-    return mat3(
-        1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz),        2.0f * (xz - wy),
-        2.0f * (xy - wz),        1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx),
-        2.0f * (xz + wy),        2.0f * (yz - wx),        1.0f - 2.0f * (xx + yy)
-    );
-}
-
-SUMI_CTX inline mat4 mat4_cast(const quat& q) {
-    mat3 r = mat3_cast(q);
-    return mat4(
-        vec4(r[0], 0.0f),
-        vec4(r[1], 0.0f),
-        vec4(r[2], 0.0f),
-        vec4(0.0f, 0.0f, 0.0f, 1.0f)
-    );
-}
-
-SUMI_CTX inline mat4 toMat4(const quat& q) {
-    return mat4_cast(q);
-}
-
-SUMI_CTX inline vec3 operator*(const quat& q, const vec3& v) {
+/* Swing-twist decomposition about a unit axis: q = swing * twist. */
+SUMI_CTX inline void swing_twist(const quat& q, const vec3& axis, quat* swing, quat* twist) {
     vec3 qv(q.x, q.y, q.z);
-    vec3 t = 2.0f * cross(qv, v);
-    return v + q.w * t + cross(qv, t);
+    vec3 p = axis * dot(qv, axis);
+    quat tw = normalize(quat(q.w, p));
+    *twist = tw;
+    *swing = q * conjugate(tw);
 }
 
-SUMI_CTX inline vec3 rotate(const quat& q, const vec3& v) {
-    return q * v;
-}
+/* Unit dual quaternion: real = rotation, dual = 0.5 * t * real.
+ * NOTE: sumi::dquat remains the DOUBLE-precision quaternion (sumi_f64.h);
+ * the dual quaternion is sumi::dualquat, mirroring C's sumi_dualquat. */
+struct dualquat {
+    quat real, dual;
 
-SUMI_CTX inline quat mix(const quat& x, const quat& y, float a) {
-    return normalize(x * (1.0f - a) + y * a);
-}
+    SUMI_CTX dualquat() : real(), dual(0.0f, 0.0f, 0.0f, 0.0f) {}
 
-SUMI_CTX inline quat slerp(const quat& x, const quat& y, float a) {
-    quat z = y;
-    float cosTheta = dot(x, y);
-    if (cosTheta < 0.0f) {
-        z = -y;
-        cosTheta = -cosTheta;
+    static SUMI_CTX dualquat from_rt(const quat& r, const vec3& t) {
+        dualquat d;
+        d.real = r; // assumed unit
+        quat tq(0.0f, t);
+        d.dual = (tq * r) * 0.5f;
+        return d;
     }
-    if (cosTheta > 1.0f - SUMI_EPSILON) {
-        return mix(x, z, a);
+    SUMI_CTX dualquat normalized() const {
+        float n = length(real);
+        if (n <= SUMI_EPSILON) return dualquat();
+        dualquat d;
+        d.real = real * (1.0f / n);
+        d.dual = dual * (1.0f / n);
+        float corr = dot(d.real, d.dual);
+        d.dual = d.dual - d.real * corr;
+        return d;
     }
+    SUMI_CTX vec3 transform_vector(const vec3& v) const { return real * v; }
+    SUMI_CTX vec3 transform_point(const vec3& v) const {
+        quat tq = (dual * conjugate(real)) * 2.0f;
+        vec3 t(tq.x, tq.y, tq.z);
+        return (real * v) + t;
+    }
+};
 
-    float theta = acos(clamp(cosTheta, -1.0f, 1.0f));
-    float sinTheta = sin(theta);
-    float w0 = sin((1.0f - a) * theta) / sinTheta;
-    float w1 = sin(a * theta) / sinTheta;
-    return normalize(x * w0 + z * w1);
-}
-
-// (w,x,y,z) <-> (x,y,z,w) interop for glTF / GLSL / Jolt boundaries.
-SUMI_CTX inline quat quatFromXYZW(float x, float y, float z, float w) { return quat(w, x, y, z); }
-SUMI_CTX inline quat quatFromXYZW(const vec4& v) { return quat(v.w, v.x, v.y, v.z); }
-SUMI_CTX inline vec4 quatToXYZW(const quat& q) { return vec4(q.x, q.y, q.z, q.w); }
+/* SUMI_H_PART2_ANCHOR */
 
 } // namespace sumi
 
-// Extended type families (integer, double, half/packed storage).
+// Extended type families.
 #include "sumi_integer.h"
 #include "sumi_double.h"
 #include "sumi_half.h"

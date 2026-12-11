@@ -77,12 +77,35 @@ kernel void sumi_smoke(device float4* out [[buffer(0)]],
     float at = sumi::atan(in[0], in[1]);
     float iq = sumi::inversesqrt(2.0f);
 
+    // v2 API surface on Metal
+    sumi::mat4 pzo2 = sumi::perspective_zo(1.0f, 1.5f, 0.1f, 100.0f);
+    sumi::mat4 prz2 = sumi::perspective_rev_z(1.0f, 1.5f, 0.1f, 100.0f);
+    sumi::mat4 pir2 = sumi::perspective_rev_z_inf(1.0f, 1.5f, 0.1f);
+    sumi::mat4 ir2 = sumi::inverse_rigid(m);
+    sumi::mat4 ia2 = sumi::inverse_affine(m);
+    sumi::vec3 tt, ss; sumi::quat rr;
+    bool ok = sumi::decompose_trs(sumi::from_trs(sumi::vec3(1.0f, 2.0f, 3.0f), q, sumi::vec3(2.0f)), &tt, &rr, &ss);
+    sumi::vec3 ot, ob;
+    sumi::onb_duff(sumi::normalize(axis), &ot, &ob);
+    sumi::quat ft = sumi::quat_from_to(sumi::vec3(1.0f, 0.0f, 0.0f), sumi::normalize(axis));
+    sumi::quat fm = sumi::quat_from_mat3(sumi::mat3_cast(q));
+    sumi::quat sw, tw;
+    sumi::swing_twist(q, sumi::vec3(0.0f, 1.0f, 0.0f), &sw, &tw);
+    sumi::dualquat dq = sumi::dualquat::from_rt(q, sumi::vec3(1.0f, 2.0f, 3.0f));
+    sumi::vec3 dp = dq.transform_point(sumi::vec3(1.0f));
+    sumi::quat fx = sumi::quat::from_xyzw(0.0f, 0.0f, 0.7071f, 0.7071f);
+
     sumi::vec4 acc = r + back + up + sel
                    + sumi::vec4(rv, 0.0f)
                    + sumi::vec4(qm * sumi::vec3(1.0f), 0.0f)
                    + (pNO * pZO * pRZ * pInf * pLH * fr * ort * cp * cv * inv * rigid * affine * tr * sumi::vec4(1.0f))
+                   + (pzo2 * prz2 * pir2 * ir2 * ia2 * sumi::vec4(1.0f))
+                   + sumi::vec4(dp + ot + ob + tt + ss, 0.0f)
+                   + sumi::vec4((ft * sumi::vec3(1.0f, 0.0f, 0.0f)) + (fm * sumi::vec3(1.0f, 0.0f, 0.0f))
+                                + (sw * sumi::vec3(1.0f, 0.0f, 0.0f)) + (tw * sumi::vec3(1.0f, 0.0f, 0.0f))
+                                + (fx * sumi::vec3(1.0f, 0.0f, 0.0f)), 0.0f)
                    + sumi::vec4(n + h + hi + fb + md + at + iq + det + ql
                                 + float(gu.x + uint(sh.x)) + float(packed & 0xFFu) + uh.x
-                                + (anyNeg ? 1.0f : 0.0f));
+                                + (anyNeg ? 1.0f : 0.0f) + (ok ? 1.0f : 0.0f));
     out[tid] = acc;
 }

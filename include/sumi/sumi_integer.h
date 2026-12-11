@@ -23,6 +23,14 @@ struct uvec2;
 struct uvec3;
 struct uvec4;
 
+namespace detail {
+// Defined shift semantics: signed left shift goes through unsigned (wrapping,
+// GLSL-style); shift counts are masked to [0,31] so no shift is ever UB.
+SUMI_CTX inline int32_t ishl(int32_t x, int32_t sh) { return int32_t(uint32_t(x) << (uint32_t(sh) & 31u)); }
+SUMI_CTX inline uint32_t ushl(uint32_t x, uint32_t sh) { return x << (sh & 31u); }
+SUMI_CTX inline uint32_t ushr(uint32_t x, uint32_t sh) { return x >> (sh & 31u); }
+} // namespace detail
+
 // =================================================================================================
 // Signed integer vectors
 // =================================================================================================
@@ -70,14 +78,14 @@ struct ivec2 {
     SUMI_CTX ivec2 operator|(const ivec2& v) const { return ivec2(x|v.x, y|v.y); }
     SUMI_CTX ivec2 operator^(const ivec2& v) const { return ivec2(x^v.x, y^v.y); }
     SUMI_CTX ivec2 operator~() const { return ivec2(~x, ~y); }
-    SUMI_CTX ivec2 operator<<(int32_t s) const { return ivec2(x<<s, y<<s); }
+    SUMI_CTX ivec2 operator<<(int32_t s) const { return ivec2(detail::ishl(x, s), detail::ishl(y, s)); }
     SUMI_CTX ivec2 operator>>(int32_t s) const { return ivec2(x>>s, y>>s); }
-    SUMI_CTX ivec2 operator<<(const ivec2& v) const { return ivec2(x<<v.x, y<<v.y); }
+    SUMI_CTX ivec2 operator<<(const ivec2& v) const { return ivec2(detail::ishl(x, v.x), detail::ishl(y, v.y)); }
     SUMI_CTX ivec2 operator>>(const ivec2& v) const { return ivec2(x>>v.x, y>>v.y); }
     SUMI_CTX ivec2& operator&=(const ivec2& v) { x&=v.x; y&=v.y; return *this; }
     SUMI_CTX ivec2& operator|=(const ivec2& v) { x|=v.x; y|=v.y; return *this; }
     SUMI_CTX ivec2& operator^=(const ivec2& v) { x^=v.x; y^=v.y; return *this; }
-    SUMI_CTX ivec2& operator<<=(int32_t s) { x<<=s; y<<=s; return *this; }
+    SUMI_CTX ivec2& operator<<=(int32_t s) { x = detail::ishl(x, s); y = detail::ishl(y, s); return *this; }
     SUMI_CTX ivec2& operator>>=(int32_t s) { x>>=s; y>>=s; return *this; }
 
     SUMI_CTX ivec2 xy() const { return ivec2(x, y); }
@@ -129,14 +137,14 @@ struct ivec3 {
     SUMI_CTX ivec3 operator|(const ivec3& v) const { return ivec3(x|v.x, y|v.y, z|v.z); }
     SUMI_CTX ivec3 operator^(const ivec3& v) const { return ivec3(x^v.x, y^v.y, z^v.z); }
     SUMI_CTX ivec3 operator~() const { return ivec3(~x, ~y, ~z); }
-    SUMI_CTX ivec3 operator<<(int32_t s) const { return ivec3(x<<s, y<<s, z<<s); }
+    SUMI_CTX ivec3 operator<<(int32_t s) const { return ivec3(detail::ishl(x, s), detail::ishl(y, s), detail::ishl(z, s)); }
     SUMI_CTX ivec3 operator>>(int32_t s) const { return ivec3(x>>s, y>>s, z>>s); }
-    SUMI_CTX ivec3 operator<<(const ivec3& v) const { return ivec3(x<<v.x, y<<v.y, z<<v.z); }
+    SUMI_CTX ivec3 operator<<(const ivec3& v) const { return ivec3(detail::ishl(x, v.x), detail::ishl(y, v.y), detail::ishl(z, v.z)); }
     SUMI_CTX ivec3 operator>>(const ivec3& v) const { return ivec3(x>>v.x, y>>v.y, z>>v.z); }
     SUMI_CTX ivec3& operator&=(const ivec3& v) { x&=v.x; y&=v.y; z&=v.z; return *this; }
     SUMI_CTX ivec3& operator|=(const ivec3& v) { x|=v.x; y|=v.y; z|=v.z; return *this; }
     SUMI_CTX ivec3& operator^=(const ivec3& v) { x^=v.x; y^=v.y; z^=v.z; return *this; }
-    SUMI_CTX ivec3& operator<<=(int32_t s) { x<<=s; y<<=s; z<<=s; return *this; }
+    SUMI_CTX ivec3& operator<<=(int32_t s) { x = detail::ishl(x, s); y = detail::ishl(y, s); z = detail::ishl(z, s); return *this; }
     SUMI_CTX ivec3& operator>>=(int32_t s) { x>>=s; y>>=s; z>>=s; return *this; }
 
     SUMI_CTX ivec2 xy() const { return ivec2(x, y); }
@@ -194,14 +202,14 @@ struct ivec4 {
     SUMI_CTX ivec4 operator|(const ivec4& v) const { return ivec4(x|v.x, y|v.y, z|v.z, w|v.w); }
     SUMI_CTX ivec4 operator^(const ivec4& v) const { return ivec4(x^v.x, y^v.y, z^v.z, w^v.w); }
     SUMI_CTX ivec4 operator~() const { return ivec4(~x, ~y, ~z, ~w); }
-    SUMI_CTX ivec4 operator<<(int32_t s) const { return ivec4(x<<s, y<<s, z<<s, w<<s); }
+    SUMI_CTX ivec4 operator<<(int32_t s) const { return ivec4(detail::ishl(x, s), detail::ishl(y, s), detail::ishl(z, s), detail::ishl(w, s)); }
     SUMI_CTX ivec4 operator>>(int32_t s) const { return ivec4(x>>s, y>>s, z>>s, w>>s); }
-    SUMI_CTX ivec4 operator<<(const ivec4& v) const { return ivec4(x<<v.x, y<<v.y, z<<v.z, w<<v.w); }
+    SUMI_CTX ivec4 operator<<(const ivec4& v) const { return ivec4(detail::ishl(x, v.x), detail::ishl(y, v.y), detail::ishl(z, v.z), detail::ishl(w, v.w)); }
     SUMI_CTX ivec4 operator>>(const ivec4& v) const { return ivec4(x>>v.x, y>>v.y, z>>v.z, w>>v.w); }
     SUMI_CTX ivec4& operator&=(const ivec4& v) { x&=v.x; y&=v.y; z&=v.z; w&=v.w; return *this; }
     SUMI_CTX ivec4& operator|=(const ivec4& v) { x|=v.x; y|=v.y; z|=v.z; w|=v.w; return *this; }
     SUMI_CTX ivec4& operator^=(const ivec4& v) { x^=v.x; y^=v.y; z^=v.z; w^=v.w; return *this; }
-    SUMI_CTX ivec4& operator<<=(int32_t s) { x<<=s; y<<=s; z<<=s; w<<=s; return *this; }
+    SUMI_CTX ivec4& operator<<=(int32_t s) { x = detail::ishl(x, s); y = detail::ishl(y, s); z = detail::ishl(z, s); w = detail::ishl(w, s); return *this; }
     SUMI_CTX ivec4& operator>>=(int32_t s) { x>>=s; y>>=s; z>>=s; w>>=s; return *this; }
 
     SUMI_CTX ivec3 xyz() const { return ivec3(x, y, z); }
@@ -256,15 +264,15 @@ struct uvec2 {
     SUMI_CTX uvec2 operator|(const uvec2& v) const { return uvec2(x|v.x, y|v.y); }
     SUMI_CTX uvec2 operator^(const uvec2& v) const { return uvec2(x^v.x, y^v.y); }
     SUMI_CTX uvec2 operator~() const { return uvec2(~x, ~y); }
-    SUMI_CTX uvec2 operator<<(uint32_t s) const { return uvec2(x<<s, y<<s); }
-    SUMI_CTX uvec2 operator>>(uint32_t s) const { return uvec2(x>>s, y>>s); }
-    SUMI_CTX uvec2 operator<<(const uvec2& v) const { return uvec2(x<<v.x, y<<v.y); }
-    SUMI_CTX uvec2 operator>>(const uvec2& v) const { return uvec2(x>>v.x, y>>v.y); }
+    SUMI_CTX uvec2 operator<<(uint32_t s) const { return uvec2(detail::ushl(x, s), detail::ushl(y, s)); }
+    SUMI_CTX uvec2 operator>>(uint32_t s) const { return uvec2(detail::ushr(x, s), detail::ushr(y, s)); }
+    SUMI_CTX uvec2 operator<<(const uvec2& v) const { return uvec2(detail::ushl(x, v.x), detail::ushl(y, v.y)); }
+    SUMI_CTX uvec2 operator>>(const uvec2& v) const { return uvec2(detail::ushr(x, v.x), detail::ushr(y, v.y)); }
     SUMI_CTX uvec2& operator&=(const uvec2& v) { x&=v.x; y&=v.y; return *this; }
     SUMI_CTX uvec2& operator|=(const uvec2& v) { x|=v.x; y|=v.y; return *this; }
     SUMI_CTX uvec2& operator^=(const uvec2& v) { x^=v.x; y^=v.y; return *this; }
-    SUMI_CTX uvec2& operator<<=(uint32_t s) { x<<=s; y<<=s; return *this; }
-    SUMI_CTX uvec2& operator>>=(uint32_t s) { x>>=s; y>>=s; return *this; }
+    SUMI_CTX uvec2& operator<<=(uint32_t s) { x = detail::ushl(x, s); y = detail::ushl(y, s); return *this; }
+    SUMI_CTX uvec2& operator>>=(uint32_t s) { x = detail::ushr(x, s); y = detail::ushr(y, s); return *this; }
 
     SUMI_CTX uvec2 xy() const { return uvec2(x, y); }
     SUMI_CTX uvec2 yx() const { return uvec2(y, x); }
@@ -315,15 +323,15 @@ struct uvec3 {
     SUMI_CTX uvec3 operator|(const uvec3& v) const { return uvec3(x|v.x, y|v.y, z|v.z); }
     SUMI_CTX uvec3 operator^(const uvec3& v) const { return uvec3(x^v.x, y^v.y, z^v.z); }
     SUMI_CTX uvec3 operator~() const { return uvec3(~x, ~y, ~z); }
-    SUMI_CTX uvec3 operator<<(uint32_t s) const { return uvec3(x<<s, y<<s, z<<s); }
-    SUMI_CTX uvec3 operator>>(uint32_t s) const { return uvec3(x>>s, y>>s, z>>s); }
-    SUMI_CTX uvec3 operator<<(const uvec3& v) const { return uvec3(x<<v.x, y<<v.y, z<<v.z); }
-    SUMI_CTX uvec3 operator>>(const uvec3& v) const { return uvec3(x>>v.x, y>>v.y, z>>v.z); }
+    SUMI_CTX uvec3 operator<<(uint32_t s) const { return uvec3(detail::ushl(x, s), detail::ushl(y, s), detail::ushl(z, s)); }
+    SUMI_CTX uvec3 operator>>(uint32_t s) const { return uvec3(detail::ushr(x, s), detail::ushr(y, s), detail::ushr(z, s)); }
+    SUMI_CTX uvec3 operator<<(const uvec3& v) const { return uvec3(detail::ushl(x, v.x), detail::ushl(y, v.y), detail::ushl(z, v.z)); }
+    SUMI_CTX uvec3 operator>>(const uvec3& v) const { return uvec3(detail::ushr(x, v.x), detail::ushr(y, v.y), detail::ushr(z, v.z)); }
     SUMI_CTX uvec3& operator&=(const uvec3& v) { x&=v.x; y&=v.y; z&=v.z; return *this; }
     SUMI_CTX uvec3& operator|=(const uvec3& v) { x|=v.x; y|=v.y; z|=v.z; return *this; }
     SUMI_CTX uvec3& operator^=(const uvec3& v) { x^=v.x; y^=v.y; z^=v.z; return *this; }
-    SUMI_CTX uvec3& operator<<=(uint32_t s) { x<<=s; y<<=s; z<<=s; return *this; }
-    SUMI_CTX uvec3& operator>>=(uint32_t s) { x>>=s; y>>=s; z>>=s; return *this; }
+    SUMI_CTX uvec3& operator<<=(uint32_t s) { x = detail::ushl(x, s); y = detail::ushl(y, s); z = detail::ushl(z, s); return *this; }
+    SUMI_CTX uvec3& operator>>=(uint32_t s) { x = detail::ushr(x, s); y = detail::ushr(y, s); z = detail::ushr(z, s); return *this; }
 
     SUMI_CTX uvec2 xy() const { return uvec2(x, y); }
     SUMI_CTX uvec2 xz() const { return uvec2(x, z); }
@@ -381,15 +389,15 @@ struct uvec4 {
     SUMI_CTX uvec4 operator|(const uvec4& v) const { return uvec4(x|v.x, y|v.y, z|v.z, w|v.w); }
     SUMI_CTX uvec4 operator^(const uvec4& v) const { return uvec4(x^v.x, y^v.y, z^v.z, w^v.w); }
     SUMI_CTX uvec4 operator~() const { return uvec4(~x, ~y, ~z, ~w); }
-    SUMI_CTX uvec4 operator<<(uint32_t s) const { return uvec4(x<<s, y<<s, z<<s, w<<s); }
-    SUMI_CTX uvec4 operator>>(uint32_t s) const { return uvec4(x>>s, y>>s, z>>s, w>>s); }
-    SUMI_CTX uvec4 operator<<(const uvec4& v) const { return uvec4(x<<v.x, y<<v.y, z<<v.z, w<<v.w); }
-    SUMI_CTX uvec4 operator>>(const uvec4& v) const { return uvec4(x>>v.x, y>>v.y, z>>v.z, w>>v.w); }
+    SUMI_CTX uvec4 operator<<(uint32_t s) const { return uvec4(detail::ushl(x, s), detail::ushl(y, s), detail::ushl(z, s), detail::ushl(w, s)); }
+    SUMI_CTX uvec4 operator>>(uint32_t s) const { return uvec4(detail::ushr(x, s), detail::ushr(y, s), detail::ushr(z, s), detail::ushr(w, s)); }
+    SUMI_CTX uvec4 operator<<(const uvec4& v) const { return uvec4(detail::ushl(x, v.x), detail::ushl(y, v.y), detail::ushl(z, v.z), detail::ushl(w, v.w)); }
+    SUMI_CTX uvec4 operator>>(const uvec4& v) const { return uvec4(detail::ushr(x, v.x), detail::ushr(y, v.y), detail::ushr(z, v.z), detail::ushr(w, v.w)); }
     SUMI_CTX uvec4& operator&=(const uvec4& v) { x&=v.x; y&=v.y; z&=v.z; w&=v.w; return *this; }
     SUMI_CTX uvec4& operator|=(const uvec4& v) { x|=v.x; y|=v.y; z|=v.z; w|=v.w; return *this; }
     SUMI_CTX uvec4& operator^=(const uvec4& v) { x^=v.x; y^=v.y; z^=v.z; w^=v.w; return *this; }
-    SUMI_CTX uvec4& operator<<=(uint32_t s) { x<<=s; y<<=s; z<<=s; w<<=s; return *this; }
-    SUMI_CTX uvec4& operator>>=(uint32_t s) { x>>=s; y>>=s; z>>=s; w>>=s; return *this; }
+    SUMI_CTX uvec4& operator<<=(uint32_t s) { x = detail::ushl(x, s); y = detail::ushl(y, s); z = detail::ushl(z, s); w = detail::ushl(w, s); return *this; }
+    SUMI_CTX uvec4& operator>>=(uint32_t s) { x = detail::ushr(x, s); y = detail::ushr(y, s); z = detail::ushr(z, s); w = detail::ushr(w, s); return *this; }
 
     SUMI_CTX uvec3 xyz() const { return uvec3(x, y, z); }
     SUMI_CTX uvec2 xy() const { return uvec2(x, y); }

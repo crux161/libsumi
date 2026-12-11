@@ -101,7 +101,7 @@
     }
 #elif defined(__CUDACC__)
     #define SUMI_CTX __host__ __device__
-    #define SUMI_INLINE inline
+    #define SUMI_INLINE __host__ __device__ inline
     #define SUMI_RESTRICT __restrict__
     #define SUMI_DEVICE __device__
     #define SUMI_HOST __host__
