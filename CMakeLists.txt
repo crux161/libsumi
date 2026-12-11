@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(sumi VERSION 1.0.0 LANGUAGES C CXX)
+project(sumi VERSION 2.0.0 LANGUAGES C CXX)
 
 # ==============================================================================
 # 1. Library Definition (The Upstream Target)
@@ -46,6 +46,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
         tests/sumi_noise_test.cpp
         tests/sumi_v2_cpp_test.cpp
         tests/sumi_fields_cpp_test.cpp
+        tests/test_cpp17.cpp
     )
     foreach(test_source IN LISTS SUMI_TEST_SOURCES)
         get_filename_component(test_name ${test_source} NAME_WE)
@@ -73,13 +74,15 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     # C99 cores (sumi_c.h, sumi_pack.h, sumi_geom.h, sumi_f64.h): strict
     # ISO C99 gate, built with native SIMD and with SUMI_FORCE_SCALAR=1 for
     # SIMD-vs-scalar parity on the same machine.
-    foreach(c_test sumi_c_test sumi_c_scalar_test sumi_v2_test sumi_v2_scalar_test sumi_fields_test sumi_fields_scalar_test)
+    foreach(c_test sumi_c_test sumi_c_scalar_test sumi_v2_test sumi_v2_scalar_test sumi_fields_test sumi_fields_scalar_test test_c99 test_c99_scalar)
         if(c_test MATCHES "^sumi_c_")
             set(c_source tests/sumi_c_test.c)
         elseif(c_test MATCHES "^sumi_v2_")
             set(c_source tests/sumi_v2_test.c)
-        else()
+        elseif(c_test MATCHES "^sumi_fields_")
             set(c_source tests/sumi_fields_test.c)
+        else()
+            set(c_source tests/test_c99.c)
         endif()
         add_executable(${c_test} ${c_source})
         target_link_libraries(${c_test} PRIVATE sumi)
@@ -96,6 +99,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND SUMI_BUILD_TESTS)
     target_compile_definitions(sumi_c_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
     target_compile_definitions(sumi_v2_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
     target_compile_definitions(sumi_fields_scalar_test PRIVATE SUMI_FORCE_SCALAR=1)
+    target_compile_definitions(test_c99_scalar PRIVATE SUMI_FORCE_SCALAR=1)
 
     if(SUMI_BUILD_METAL_TEST)
         add_test(NAME MetalBackendCompile

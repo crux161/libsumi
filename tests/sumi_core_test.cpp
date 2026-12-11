@@ -1,3 +1,4 @@
+#define SUMI_SILENCE_DEPRECATED // internal test: engine shim is exercised deliberately
 #include <cmath>
 
 #include <sumi/sumi.h>

@@ -5,6 +5,7 @@
 // Built with -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
 // -DSUMI_NO_IOSTREAM=1 and with -fsanitize=undefined.
 
+#define SUMI_SILENCE_DEPRECATED // internal test: engine shim coexistence check
 #include <cmath>
 
 #include <sumi/sumi.h>

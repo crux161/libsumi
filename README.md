@@ -1,6 +1,6 @@
 # libsumi
 
-libsumi is a lightweight graphics math library that aims for GLM-style ergonomics while staying friendly to CPU, CUDA, and shader-like code.
+libsumi is a lightweight graphics math library that aims for GLM-style ergonomics while staying friendly to CPU, CUDA, and shader-like code. **v2.0.0** adds a strict C99 core shared with the SAGE engine's pure-C boundary, plus signal (SH), color, geometry, packing, and procedural-field layers. See `CHANGELOG.md` for the full v2.0.0 notes, including the `sumi::quat` storage change and `sumi_engine.h` deprecation.
 
 ## Current Surface
 
@@ -94,6 +94,18 @@ Strict C99 (also valid C++17, with `namespace sumi` overloads), zero allocations
 
 `sumi_noise.h` remains the compatible entry point (`sumi::hash/noise/fbm` signatures unchanged; it includes `sumi_fields.h` on CPU/CUDA).
 
+### sumi_sh.h — spherical harmonics
+
+L1 (4 coeff) & L2 (9 coeff), scalar (`sumi_sh1_f32`/`sumi_sh2_f32`) and RGB (`sumi_sh1_rgb`/`sumi_sh2_rgb`), real orthonormal basis (convention documented in the header). Basis evaluation, sample projection (`*_add`), radiance eval, Ramamoorthi-Hanrahan Lambertian irradiance convolution (`*_eval_irradiance`, A0=π, A1=2π/3, A2=π/4), Geomerics-style non-negative L1 clamp, and exact rotation: `sumi_sh1_rotate` (vector rotation of the L1 band) and `sumi_sh2_rotate` (ZYZ Euler + real Wigner d-matrix), satisfying `eval(rotate(sh,R), R·dir) == eval(sh,dir)`. C++ wrappers in `namespace sumi`.
+
+### sumi_color.h — color science & tonemapping
+
+Exact IEC 61966-2-1 sRGB transfer (scalar + vec3, sign-symmetric HDR extension), Rec.709 luminance, reversible YCoCg (TAA variance clipping), OkLab (Ottosson), linear sRGB ↔ ACES AP1 (exact inverse pair), and tonemappers: reversible Reinhard-luma (+ inverse for HDR TAA weighting), ACES fitted (Stephen Hill AP1 RRT+ODT), minimal AgX (Sobotka inset/sigmoid/outset). Tonemappers take linear sRGB HDR and return sRGB-encoded [0,1]. C++ wrappers in `namespace sumi`.
+
+### sumi_engine.h — DEPRECATED
+
+Kept as a compatibility shim for legacy callers (removal in v3). `sumi::Camera` still compiles and delegates to the C core; define `SUMI_SILENCE_DEPRECATED` to silence the warning. Prefer `lookAtRH`/`perspective` or the C equivalents.
+
 ## Build And Test
 
 ```sh
@@ -103,6 +115,14 @@ ctest --test-dir build --output-on-failure
 ```
 
 Tests use always-active checks (`tests/check.h`), so they stay meaningful in Release builds. The C++ suite is built with `-Wall -Wextra -Werror -fno-exceptions -fno-rtti -DSUMI_NO_IOSTREAM=1`; the C suite with `-std=c99 -Wall -Wextra -Werror -pedantic` in native-SIMD and `SUMI_FORCE_SCALAR=1` variants. Add `-DSUMI_SANITIZE_UNDEFINED=ON` for UBSan builds.
+
+The permanent v2.0.0 commit gates are `tests/test_c99.c` (every C99 header) and `tests/test_cpp17.cpp`:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude tests/test_c99.c -lm -o /tmp/sumi_c99_simd && /tmp/sumi_c99_simd
+cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -DSUMI_FORCE_SCALAR=1 -Iinclude tests/test_c99.c -lm -o /tmp/sumi_c99_scalar && /tmp/sumi_c99_scalar
+c++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -DSUMI_NO_IOSTREAM=1 -fsanitize=undefined -O2 -Iinclude tests/test_cpp17.cpp -o /tmp/sumi_cpp17 && /tmp/sumi_cpp17
+```
 
 To compile-verify the Metal backend (requires Xcode's Metal toolchain component):
 

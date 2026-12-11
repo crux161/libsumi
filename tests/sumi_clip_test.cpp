@@ -1,5 +1,6 @@
 // Clip-space conventions: RH/LH x [-1,1]/[0,1], reverse-Z, infinite far.
 
+#define SUMI_SILENCE_DEPRECATED // internal test: engine shim is exercised deliberately
 #include <cmath>
 
 #include <sumi/sumi.h>
